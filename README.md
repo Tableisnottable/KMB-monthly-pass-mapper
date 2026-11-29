@@ -483,6 +483,21 @@ data stays explicitly unavailable; scheduled boarding estimates are labelled sep
 1. **Turnstile.** The unified site uses the existing Managed widget for its production hostname. The public `TURNSTILE_SITE_KEY` is in `wrangler.jsonc`. To enable verification, store the matching widget secret as the encrypted `TURNSTILE_SECRET_KEY` binding on the production Worker. A successful verification grants a 24-hour session.
 2. **Hong Kong vehicle locations.** The next Hong Kong location release will use Macau's position-to-route method where a public feed provides vehicle coordinates, route and direction. The checked KMB and Citybus feeds supply arrival times and destinations. Current Hong Kong bus markers use the timetable.
 
+### Turnstile runtime setup / Turnstile 執行時設定
+
+The existing production widget has site key `0x4AAAAAAGTksLwmKChZIq-s` and hostname `kmb-monthly-pass-mapper.tableisnottable.workers.dev`. Its public site key is already configured in `wrangler.jsonc`.
+
+1. Open Cloudflare **Workers & Pages**, select **kmb-monthly-pass-mapper**, then open **Settings**.
+2. Find the Worker's **Variables and Secrets** section. The separate **Build** section's variables are available only during builds. Runtime bindings are configured in **Settings → Variables and Secrets**.
+3. Add a **Secret** named `TURNSTILE_SECRET_KEY` containing this existing widget's Secret Key. Save and deploy the runtime settings.
+4. Open the production site in a private browser session. Verify that the challenge completes and the planner opens. An API request without a verified session should return `403` with code `TURNSTILE_REQUIRED`.
+
+香港／澳門共用同一個 Worker。請在 Worker **設定 → 變數和秘密** 加入類型為 **秘密**、名稱為 `TURNSTILE_SECRET_KEY` 的執行時設定，填入現有 Turnstile 元件的 Secret Key，然後儲存及部署。**建置**區域內的變數只供建置程序讀取。公開 Site Key 已由 `wrangler.jsonc` 設定。
+
+While the runtime secret is absent, the planner remains accessible with verification disabled. Server validation requires a successful Siteverify response with the matching hostname and `planner_access` action. A successful verification creates a signed, host-bound 24-hour session cookie. Production validation includes accepting a fresh token and rejecting reuse of that token.
+
+Cloudflare documents the variable scopes in its Workers Builds configuration guide. [Workers Builds configuration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)
+
 Recommended next steps / 建議後續工作：
 
 - Add verified accessibility and temporary-closure information to physical route geometry.
