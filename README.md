@@ -478,9 +478,9 @@ data stays explicitly unavailable; scheduled boarding estimates are labelled sep
 5. Map embed 及 external links 受第三方 browser/network policies 影響 / depend on third-party browser and network policies。
 6. Traffic alerts 及 source catalogues 需要 maintained refresh process / require a maintained data-refresh process。
 
-### Upcoming releases / 下兩個版本
+### Release status / 版本狀態
 
-1. **Turnstile.** The unified site uses the existing Managed widget for its production hostname. The public `TURNSTILE_SITE_KEY` is in `wrangler.jsonc`. To enable verification, store the matching widget secret as the encrypted `TURNSTILE_SECRET_KEY` binding on the production Worker. A successful verification grants a 24-hour session.
+1. **Turnstile is active.** Production verification was checked on 2026-11-29. The existing Managed widget verified access and opened the Hong Kong planner. The same session opened Macau and survived a reload. Unverified provider/map API requests and invalid-token submissions returned `403`. A successful verification grants a 24-hour session. A separate production replay test with the same real token remains pending.
 2. **Hong Kong vehicle locations.** The next Hong Kong location release will use Macau's position-to-route method where a public feed provides vehicle coordinates, route and direction. The checked KMB and Citybus feeds supply arrival times and destinations. Current Hong Kong bus markers use the timetable.
 
 ### Turnstile runtime setup / Turnstile 執行時設定
@@ -494,7 +494,7 @@ The existing production widget has site key `0x4AAAAAAGTksLwmKChZIq-s` and hostn
 
 香港／澳門共用同一個 Worker。請在 Worker **設定 → 變數和秘密** 加入類型為 **秘密**、名稱為 `TURNSTILE_SECRET_KEY` 的執行時設定，填入現有 Turnstile 元件的 Secret Key，然後儲存及部署。**建置**區域內的變數只供建置程序讀取。公開 Site Key 已由 `wrangler.jsonc` 設定。
 
-While the runtime secret is absent, the planner remains accessible with verification disabled. Server validation requires a successful Siteverify response with the matching hostname and `planner_access` action. A successful verification creates a signed, host-bound 24-hour session cookie. Production validation includes accepting a fresh token and rejecting reuse of that token.
+While the runtime secret is absent, the planner remains accessible with verification disabled. Server validation requires a successful Siteverify response with the matching hostname and `planner_access` action. A successful verification creates a signed, host-bound 24-hour session cookie. To complete the remaining production validation, verify that reuse of an already accepted real token is rejected.
 
 Cloudflare documents the variable scopes in its Workers Builds configuration guide. [Workers Builds configuration](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/)
 
