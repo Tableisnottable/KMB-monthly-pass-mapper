@@ -1,11 +1,10 @@
 'use client';
 
-import { transportFetch as fetch } from '../../browser/transportClient';
-
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { transportFetch } from '../../browser/transportClient';
 import { copy, type PlannerLocale } from './plannerUi';
 import { PlannerIcon } from './PlannerIcon';
-import { readRecentPlaces, saveRecentPlace } from './recentPlaces';
+import { readRecentPlaces, saveRecentPlace, type PlaceRegion } from './recentPlaces';
 
 export interface PlaceResult {
   id: string;
@@ -19,151 +18,231 @@ export interface PlaceResult {
   googleMapsUrl: string;
 }
 
-export const placeDisplayName = (place: PlaceResult, locale: PlannerLocale) =>
-  (locale === 'zh' ? typeof place.nameZh === 'string' && place.nameZh : typeof place.nameEn === 'string' && place.nameEn) || place.name;
-export const placeDisplayAddress = (place: PlaceResult, locale: PlannerLocale) =>
-  (locale === 'zh' ? typeof place.addressZh === 'string' && place.addressZh : typeof place.addressEn === 'string' && place.addressEn) || place.address;
+const placeDisplayName = (place: PlaceResult, locale: PlannerLocale) =>
+  (locale === 'zh' ? place.nameZh : place.nameEn) || place.name;
+const placeDisplayAddress = (place: PlaceResult, locale: PlannerLocale) =>
+  (locale === 'zh' ? place.addressZh : place.addressEn) || place.address;
 
-export function PlaceAutocomplete({ label, value, colorClass, onChange, onSelect, onFocus, selectedPlace, inputRef, locale = 'zh', region = 'hk' }: {
+function appendPlaces(previous: PlaceResult[], incoming: PlaceResult[]) {
+  const ids = new Set(previous.map(place => place.id));
+  return [...previous, ...incoming.filter(place => {
+    if (ids.has(place.id)) return false;
+    ids.add(place.id);
+    return true;
+  })].slice(0, 20);
+}
+
+export function PlaceAutocomplete({ label, colorClass, onClear, onSelect, onOpen, onUseLocation, locating, selectedPlace, triggerRef, locale = 'zh', region = 'hk' }: {
   label: string;
-  value: string;
   colorClass: string;
-  onChange: (value: string) => void;
-  onSelect?: (place: PlaceResult) => void;
-  onFocus?: () => void;
+  onClear: () => void;
+  onSelect: (place: PlaceResult) => void;
+  onOpen: () => void;
+  onUseLocation?: () => void;
+  locating?: boolean;
   selectedPlace?: PlaceResult | null;
-  inputRef?: RefObject<HTMLInputElement>;
+  triggerRef?: RefObject<HTMLButtonElement>;
   locale?: PlannerLocale;
-  region?: 'hk' | 'macau';
+  region?: PlaceRegion;
 }) {
   const id = useId();
-  const [results, setResults] = useState<PlaceResult[]>([]);
-  const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
-  const [active, setActive] = useState(-1);
-  const selected = useRef<string | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const onlineRequest = useRef<AbortController | null>(null);
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState('');
+  const [results, setResults] = useState<PlaceResult[]>([]);
   const [recent, setRecent] = useState<PlaceResult[]>([]);
-  const interacted = useRef(false);
-  const ownInputRef = useRef<HTMLInputElement>(null);
-  const fieldInput = inputRef ?? ownInputRef;
-  const showRecent = value.trim().length < 2 || selectedPlace?.name === value;
+  const [active, setActive] = useState(-1);
+  const [loading, setLoading] = useState(false);
+  const [online, setOnline] = useState<'idle' | 'loading' | 'done' | 'failed'>('idle');
+  const t = (zh: string, en: string) => copy(locale, zh, en);
+  const query = value.trim();
+  const showRecent = query.length < 2;
   const suggestions = showRecent ? recent : results;
-  const expanded = open;
+  const placeholder = colorClass === 'via-label' ? t('途經哪裏？', 'Via where?')
+    : colorClass === 'origin-label' ? t('由哪裏出發？', 'Where from?') : t('想去哪裏？', 'Where to?');
   const api = region === 'macau' ? '/api/macau?resource=places&lang=' + locale + '&' : '/api/places?lang=' + locale + '&';
-  const recentPlaces = () => readRecentPlaces().filter(place => region === 'macau' ? place.lng >= 113.51 && place.lng <= 113.62 && place.lat >= 22.09 && place.lat <= 22.24 : !(place.lng >= 113.51 && place.lng <= 113.62 && place.lat >= 22.09 && place.lat <= 22.24));
 
   useEffect(() => {
-    onlineRequest.current?.abort();
-    const query = value.trim();
-    setResults([]); interacted.current = false;
-    setActive(-1);
-    setError(false);
-    if (query.length < 2 || selected.current === value || selectedPlace?.name === value) {
-      setLoading(false);
-      return;
-    }
+    if (!open || query.length < 2) return;
     const controller = new AbortController();
-    setLoading(true);
     const timer = window.setTimeout(async () => {
-      let hasLocal = false;
       try {
-        const local = await fetch(api + 'scope=local&q=' + encodeURIComponent(query), { signal: controller.signal });
-        const nearby = local.ok ? await local.json() as { data?: PlaceResult[] } : {};
-        if (!controller.signal.aborted && nearby.data?.length) {
-          hasLocal = true;
-          setResults(region === 'macau' ? nearby.data : nearby.data.slice(0, 3)); setActive(0);
-        }
-        // Macau's imported catalogue supplies autocomplete. Query the public
-        // geocoder only after an explicit click, rather than on every keystroke.
-        if (region === 'macau') return;
-        const response = await fetch(api + 'q=' + encodeURIComponent(query), { signal: controller.signal });
-        if (!response.ok) throw new Error('Place lookup failed');
-        const payload = await response.json() as { data?: PlaceResult[] };
+        const response = await transportFetch(api + 'scope=local&q=' + encodeURIComponent(query), { signal: controller.signal });
+        if (!response.ok) throw new Error('Local places unavailable');
+        const { data } = await response.json() as { data?: PlaceResult[] };
         if (!controller.signal.aborted) {
-          const incoming = payload.data ?? [];
-          setResults(previous => interacted.current ? [...previous, ...incoming.filter(place => !previous.some(row => row.id === place.id))].slice(0, 10) : incoming);
-          if (!interacted.current) setActive(incoming.length ? 0 : -1);
+          setResults(previous => appendPlaces(previous, data ?? []));
         }
-      } catch {
-        if (!controller.signal.aborted && !hasLocal) setError(true);
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-    }, 400);
-    return () => { window.clearTimeout(timer); controller.abort(); onlineRequest.current?.abort(); };
-  }, [value, selectedPlace, api]);
+      } catch { /* The full place search is still available. */ }
+      finally { if (!controller.signal.aborted) setLoading(false); }
+    }, 150);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [api, open, query]);
 
-  function choose(place: PlaceResult) {
-    selected.current = place.name;
-    saveRecentPlace(place);
-    onChange(place.name);
-    onSelect?.(place);
+  useEffect(() => {
+    if (!open || query.length < 2 || region !== 'hk') return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await transportFetch(api + 'scope=official&q=' + encodeURIComponent(query), { signal: controller.signal });
+        if (!response.ok) return;
+        const { data } = await response.json() as { data?: PlaceResult[] };
+        if (!controller.signal.aborted) setResults(previous => appendPlaces(previous, data ?? []));
+      } catch { /* Local results and explicit online search still work. */ }
+    }, 450);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [api, open, query, region]);
+
+  useEffect(() => {
+    if (!open) return;
+    const viewport = window.visualViewport;
+    const panel = dialog.current;
+    if (!viewport || !panel) return;
+    const resize = () => panel.style.setProperty('--place-viewport-height', `${viewport.height}px`);
+    resize();
+    viewport.addEventListener('resize', resize);
+    return () => { viewport.removeEventListener('resize', resize); panel.style.removeProperty('--place-viewport-height'); };
+  }, [open]);
+
+  useEffect(() => () => onlineRequest.current?.abort(), []);
+
+  function openPicker() {
+    if (!dialog.current || dialog.current.open) return;
+    onOpen();
+    setRecent(readRecentPlaces(region));
+    setValue('');
+    setResults([]);
+    setActive(-1);
+    setLoading(false);
+    setOnline('idle');
+    dialog.current.showModal();
+    input.current?.focus();
+    setOpen(true);
+  }
+
+  function closePicker() {
+    onlineRequest.current?.abort();
+    dialog.current?.close();
     setOpen(false);
   }
 
-  async function searchOnline() {
+  function updateValue(text: string) {
+    setValue(text);
+    if (text.trim() === query) return;
     onlineRequest.current?.abort();
-    const controller = new AbortController(); onlineRequest.current = controller;
-    setLoading(true); setError(false);
-    try {
-      const response = await fetch(api + 'q=' + encodeURIComponent(value.trim()), { signal: controller.signal });
-      if (!response.ok) throw new Error('Place lookup failed');
-      const payload = await response.json() as { data?: PlaceResult[] };
-      if (!controller.signal.aborted) { setResults(payload.data ?? []); setActive(payload.data?.length ? 0 : -1); }
-    } catch { if (!controller.signal.aborted) setError(true); }
-    finally { if (!controller.signal.aborted) setLoading(false); }
+    setResults([]);
+    setActive(-1);
+    setOnline('idle');
+    setLoading(text.trim().length >= 2);
   }
 
-  return (
-    <div className={"place-field" + (expanded ? " is-editing" : "")} onBlur={event => {
-      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-    }}>
-      <label className="place-input" htmlFor={id}>
-        <span className={'field-label ' + colorClass}>{label}</span>
-        <span className="place-text">
-          <input ref={fieldInput} id={id} aria-label={label} role="combobox" aria-autocomplete="list" aria-expanded={expanded}
-            placeholder={colorClass === 'via-label' ? copy(locale, '途經哪裏？', 'Via where?') : colorClass === 'origin-label' ? copy(locale, '由哪裏出發？', 'Where from?') : copy(locale, '想去哪裏？', 'Where to?')}
-            enterKeyHint="search" aria-controls={expanded ? id + '-list' : undefined} aria-activedescendant={expanded && suggestions[active] ? id + '-' + active : undefined}
-            autoComplete="off" value={selectedPlace && selectedPlace.name === value ? placeDisplayName(selectedPlace, locale) : value}
-            onChange={event => { selected.current = null; onChange(event.target.value); setOpen(true); }}
-            onFocus={event => { onFocus?.(); setRecent(recentPlaces()); setActive(-1); if (selectedPlace) event.currentTarget.select(); setOpen(true); }}
+  function choose(place: PlaceResult) {
+    saveRecentPlace(place, region);
+    closePicker();
+    onSelect(place);
+  }
+
+  async function searchOnline() {
+    if (showRecent || online === 'loading') return;
+    const controller = new AbortController();
+    onlineRequest.current = controller;
+    setOnline('loading');
+    try {
+      const response = await transportFetch(api + 'q=' + encodeURIComponent(query), { signal: controller.signal });
+      if (!response.ok) throw new Error('Place lookup failed');
+      const { data, meta } = await response.json() as { data?: PlaceResult[]; meta?: { geocoderUnavailable?: boolean } };
+      if (!controller.signal.aborted) {
+        setResults(previous => appendPlaces(previous, data ?? []));
+        setOnline(meta?.geocoderUnavailable ? 'failed' : 'done');
+      }
+    } catch { if (!controller.signal.aborted) setOnline('failed'); }
+  }
+
+  function selectMap() {
+    closePicker();
+    const map = document.getElementById(region === 'macau' ? 'macau-map' : 'map');
+    map?.focus({ preventScroll: true });
+    map?.scrollIntoView({ block: 'nearest' });
+  }
+
+  return <div className="place-field">
+    <button type="button" ref={triggerRef} className="place-input place-trigger" aria-haspopup="dialog" aria-controls={id + '-dialog'} onClick={openPicker}
+      aria-label={selectedPlace ? label + ' · ' + placeDisplayName(selectedPlace, locale) : label + ' · ' + placeholder}>
+      <span className={'field-label ' + colorClass}>{label}</span>
+      <span className="place-trigger-value">
+        <strong>{selectedPlace ? placeDisplayName(selectedPlace, locale) : placeholder}</strong>
+        {selectedPlace?.address && <small>{placeDisplayAddress(selectedPlace, locale)}</small>}
+      </span>
+      <PlannerIcon name="chevron" size={16} />
+    </button>
+    <dialog ref={dialog} id={id + '-dialog'} className="place-picker" aria-labelledby={id + '-title'}
+      onCancel={event => { event.preventDefault(); closePicker(); }}
+      onClick={event => { if (event.target === event.currentTarget) closePicker(); }}>
+      <div className="place-picker-content">
+        <header className="place-picker-header">
+          <button type="button" className="place-picker-back" onClick={closePicker} aria-label={t('返回', 'Back')}><PlannerIcon name="back" size={22} /></button>
+          <h2 id={id + '-title'}>{label}</h2>
+          <span className="place-picker-city">{region === 'macau' ? t('澳門', 'Macao') : t('香港', 'Hong Kong')}</span>
+        </header>
+        <div className="place-picker-search">
+          <PlannerIcon name="search" size={20} />
+          <input ref={input} type="search" role="combobox" aria-label={t('搜尋地點', 'Search places')} aria-autocomplete="list"
+            aria-expanded={open && suggestions.length > 0} aria-controls={id + '-list'}
+            aria-activedescendant={active >= 0 && suggestions[active] ? id + '-place-' + active : undefined}
+            placeholder={t('搜尋地點、地址或車站', 'Search place, address or station')} value={value}
+            autoComplete="off" maxLength={120} enterKeyHint="search" onChange={event => updateValue(event.target.value)}
             onKeyDown={event => {
-              if (event.key === 'Escape') { setOpen(false); return; }
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                event.preventDefault(); interacted.current = true; setOpen(true);
-                setActive(index => suggestions.length ? (index + (event.key === 'ArrowDown' ? 1 : -1) + suggestions.length) % suggestions.length : -1);
+                event.preventDefault();
+                if (!suggestions.length) return;
+                const direction = event.key === 'ArrowDown' ? 1 : -1;
+                const index = active < 0 ? (direction === 1 ? 0 : suggestions.length - 1) : (active + direction + suggestions.length) % suggestions.length;
+                setActive(index);
+                document.getElementById(id + '-place-' + index)?.scrollIntoView({ block: 'nearest' });
               }
-              if (event.key === 'Enter' && expanded && active >= 0 && suggestions[active]) {
-                event.preventDefault(); choose(suggestions[active]);
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                if (suggestions[active]) choose(suggestions[active]);
+                else void searchOnline();
               }
             }} />
-        </span>
-      </label>
-      {selectedPlace && <small className="selected-place-description" title={placeDisplayAddress(selectedPlace, locale)}>{placeDisplayAddress(selectedPlace, locale)}
-        {(selectedPlace.type === 'map' || selectedPlace.type === 'location') && <span className="endpoint-coordinate">{selectedPlace.lat.toFixed(5)}, {selectedPlace.lng.toFixed(5)}</span>}</small>}
-      {value && <button type="button" className="field-clear" aria-label={copy(locale, '清除', 'Clear') + ' ' + label}
-        onClick={() => { selected.current = null; onChange(''); setRecent(recentPlaces()); setOpen(true); fieldInput.current?.focus(); }}><PlannerIcon name="close" size={14} /></button>}
-      {expanded && (
-        <div className="place-results" id={id + '-list'} role="listbox" aria-label={label}>
-          {showRecent && <p className="place-results-hint">{recent.length ? copy(locale, '最近地點', 'Recent places') : copy(locale, '搜尋地點、地址或車站', 'Search a place, address or station')}</p>}
-          {!showRecent && loading && <p className="place-search-progress" role="status">{copy(locale, '搜尋中…', 'Searching…')}</p>}
-          {!showRecent && !loading && error && <p role="status">{copy(locale, '搜尋暫時無法使用，請重試或在地圖選擇。', 'Search unavailable. Retry or choose on the map.')}</p>}
-          {!showRecent && !loading && !error && !suggestions.length && <p>{copy(locale, '試試完整名稱或附近街道', 'Try the full name or a nearby street')}</p>}
-          {suggestions.map((place, index) => <button type="button" role="option" aria-selected={active === index}
-              id={id + '-' + index} key={place.id} className={active === index ? 'active' : ''}
-              onPointerEnter={() => { interacted.current = true; }} onMouseDown={event => event.preventDefault()} onClick={() => choose(place)}>
-              <span className="place-result-icon"><PlannerIcon name={place.type === 'station' ? 'train' : place.type === 'bus_stop' ? 'bus' : place.type === 'ferry_terminal' ? 'ferry' : 'pin'} size={20} /></span>
-              <span><strong>{placeDisplayName(place, locale)}</strong><small>{placeDisplayAddress(place, locale)}</small></span>
+          {value && <button type="button" className="place-picker-back" onClick={() => { updateValue(''); input.current?.focus(); }}
+            aria-label={t('清除搜尋', 'Clear search')}><PlannerIcon name="close" size={17} /></button>}
+        </div>
+        <div className="place-picker-actions">
+          {onUseLocation && <button type="button" disabled={locating} onClick={() => { closePicker(); onUseLocation(); }}>
+            <PlannerIcon name="locate" size={17} />{t('我的位置', 'My location')}</button>}
+          <button type="button" onClick={selectMap}><PlannerIcon name="pin" size={17} />{t('地圖選點', 'Choose on map')}</button>
+          {selectedPlace && <button type="button" onClick={() => { closePicker(); onClear(); }}>
+            <PlannerIcon name="close" size={17} />{t('移除地點', 'Remove place')}</button>}
+        </div>
+        <div className="place-picker-results">
+          {showRecent && recent.length > 0 && <p className="place-picker-caption">{t('最近地點', 'Recent places')}</p>}
+          <div id={id + '-list'} role="listbox" aria-label={t('地點結果', 'Place results')} hidden={!suggestions.length}>
+            {suggestions.map((place, index) => <button type="button" role="option" tabIndex={-1} id={id + '-place-' + index}
+              aria-selected={active === index} key={place.id} className="place-picker-option"
+              onMouseDown={event => event.preventDefault()} onClick={() => choose(place)}>
+              <span className="place-result-icon"><PlannerIcon name={showRecent ? 'clock' : place.type === 'station' ? 'train'
+                : place.type === 'bus_stop' ? 'bus' : place.type === 'ferry_terminal' ? 'ferry' : 'pin'} size={20} /></span>
+              <span className="place-option-text"><strong>{placeDisplayName(place, locale)}</strong><small>{placeDisplayAddress(place, locale)}</small></span>
               <PlannerIcon name="chevron" size={16} />
             </button>)}
-          {region === 'macau' && !showRecent && <button type="button" disabled={loading} onMouseDown={event => event.preventDefault()} onClick={searchOnline}>
-            <PlannerIcon name="compass" size={18} /><span><strong>{copy(locale, '在澳門搜尋更多地點', 'Search online in Macao')}</strong><small>OpenStreetMap Nominatim</small></span>
-          </button>}
-          <button type="button" className="choose-place-map" onClick={() => { onFocus?.(); setOpen(false); }}><PlannerIcon name="pin" size={18} />{copy(locale, '在地圖選擇', 'Choose on map')}</button>
+          </div>
+          {!showRecent && <div className="place-picker-more">
+            {online === 'failed' && <p role="status">{t('網上搜尋暫時無法使用', 'Online search is unavailable')}</p>}
+            {online === 'done' && !loading && !results.length && <p role="status">{t('找不到地點', 'No matching places')}</p>}
+            {loading && !results.length && <p role="status">{t('搜尋中…', 'Searching…')}</p>}
+            {online !== 'done' && <button type="button" disabled={online === 'loading'} onClick={searchOnline}>
+              <PlannerIcon name="search" size={18} />{online === 'loading' ? t('網上搜尋中…', 'Searching online…')
+                : online === 'failed' ? t('重試網上搜尋', 'Retry online search')
+                : results.length ? t('搜尋更多地點', 'Find more places') : t('搜尋地址或地標', 'Search for an address or landmark')}
+            </button>}
+          </div>}
         </div>
-      )}
-    </div>
-  );
+      </div>
+    </dialog>
+  </div>;
 }

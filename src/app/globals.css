@@ -86,21 +86,46 @@ button {
 .place-field { position: relative; min-width: 0; }
 .place-input { display: flex; align-items: center; width: 100%; height: 40px; padding: 1px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: text; transition: border-color .1s; }
 .place-input:focus-within { border-color: #7d9fa7; }
+.place-trigger { gap: 8px; padding-right: 12px; text-align: left; cursor: pointer; color: #243833; }
+.place-trigger:hover { background: #f2f8f0; }
+.place-trigger > svg { flex: none; color: #526d63; }
+.place-trigger-value { flex: 1; min-width: 0; line-height: 1.25; }
+.place-trigger-value strong, .place-trigger-value small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place-trigger-value strong { font-size: 15px; font-weight: 700; }
+.place-trigger-value small { margin-top: 3px; color: #546b60; font-size: 11px; }
+.place-trigger:focus-visible, .place-picker button:focus-visible { outline: 2px solid #297839; outline-offset: -2px; }
+.place-picker { position: fixed; inset: 0; margin: auto; width: min(480px, calc(100% - 32px)); max-width: none; height: min(570px, calc(var(--place-viewport-height, 100dvh) - 32px)); max-height: none; padding: 0; border: 0; border-radius: 20px; background: #fff; color: #182d24; box-shadow: 0 20px 60px #10241844; }
+.place-picker::backdrop { background: #10241877; }
+.place-picker-content { height: 100%; display: flex; flex-direction: column; }
+.place-picker-header { display: flex; align-items: center; gap: 8px; padding: 10px 16px 8px; }
+.place-picker-header h2 { flex: 1; font-size: 19px; font-weight: 800; }
+.place-picker-city { color: #526b60; font-size: 13px; }
+.place-picker-back { flex: 0 0 44px; height: 44px; display: grid; place-items: center; color: #275946; border-radius: 10px; }
+.place-picker-back:hover { background: #e7f2e9; }
+.place-picker-search { display: flex; align-items: center; gap: 10px; margin: 0 16px; padding: 0 2px 0 12px; min-height: 50px; border: 1px solid #b8cfc0; border-radius: 12px; background: #f3f7f3; color: #285e45; }
+.place-picker-search:focus-within { border-color: #418455; box-shadow: 0 0 0 2px #41845526; }
+.place-picker-search input { flex: 1; min-width: 0; min-height: 48px; background: transparent; color: #182d24; outline: none; font-size: 16px; }
+.place-picker-search input::-webkit-search-cancel-button { display: none; }
+.place-picker-search > svg, .place-picker-actions svg, .place-picker-more svg { flex: none; }
+.place-picker-actions { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 6px 16px; }
+.place-picker-actions button, .place-picker-more button { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 9px; color: #28603c; font-size: 13px; font-weight: 700; }
+.place-picker-results { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 16px 14px; }
+.place-picker-caption { padding: 10px 8px 4px; color: #526b60; font-size: 13px; font-weight: 700; }
+.place-picker-option { display: grid; grid-template-columns: 38px minmax(0, 1fr) 16px; align-items: center; gap: 11px; width: 100%; min-height: 62px; padding: 8px; border-top: 1px solid #e5eee8; text-align: left; color: #28603c; }
+.place-picker-option:hover, .place-picker-option[aria-selected="true"], .place-picker-actions button:hover, .place-picker-more button:hover { background: #eaf4eb; }
+.place-result-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #eaf4eb; }
+.place-option-text strong { display: block; color: #182d24; font-size: 15px; font-weight: 750; overflow-wrap: anywhere; }
+.place-option-text small { display: block; margin-top: 3px; color: #52665a; font-size: 12px; overflow-wrap: anywhere; }
+.place-picker-more { padding: 4px 0; }
+.place-picker-more p { padding: 8px; color: #526b60; font-size: 13px; }
+@media (max-width: 700px) {
+  .place-picker { inset: 0 0 auto; margin: 0; width: 100%; height: var(--place-viewport-height, 100dvh); border-radius: 0; }
+  .place-picker-header { padding-top: max(8px, env(safe-area-inset-top)); }
+  .place-picker-results { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+}
 .field-label { display: block; color: var(--green); font-size: 16px; font-weight: 800; padding-left: 8px; width: 64px; flex-shrink: 0; }
-.place-text { min-width: 0; flex: 1; }
-.place-input input { color: var(--text); background: transparent; width: 100%; border: 0; outline: none; font-size: 16px; line-height: 23px; padding: 7px 29px 7px 8px; font-family: inherit; font-weight: 400; }
-.field-clear { display: grid; place-items: center; position: absolute; right: 9px; top: 9px; width: 20px; height: 20px; color: #aaa; z-index: 3; }
-.field-clear svg { width: 19px; height: 19px; stroke-width: 3; }
 .swap-button { position: absolute; z-index: 4; right: 0; top: 24px; width: 40px; height: 40px; display: grid; place-items: center; color: #fff; background: #a3a3a3; border-radius: 24px 0 0 24px; }
 .swap-button:hover { background: #858585; }
-.place-results { position: absolute; top: calc(100% + 3px); left: 0; right: 0; z-index: 1100; background: #fff; border: 1px solid #ccc; border-radius: 4px; padding: 3px 0; box-shadow: 0 4px 9px #0003; max-height: 310px; overflow-y: auto; }
-.place-results > p { padding: 13px; font-size: 14px; }
-.place-results > button { display: flex; align-items: center; gap: 11px; padding: 11px; width: 100%; text-align: left; }
-.place-results > button.active, .place-results > button:hover { background: #eaf5e8; }
-.place-results > button > span { display: block; min-width: 0; }
-.place-results svg { flex-shrink: 0; color: var(--green); }
-.place-results strong { display: block; font-size: 15px; font-weight: 500; }
-.place-results small { display: block; margin-top: 3px; font-size: 12px; color: #999; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .departure-options { display: flex; align-items: center; gap: 12px; height: 23px; margin-top: 20px; font-size: 16px; font-weight: 800; }
 .departure-options button { color: #aaa; }
 .departure-options .departure-now { color: var(--green); }
@@ -481,18 +506,12 @@ button {
 .driving-directions-link { display: inline-block; padding: 11px 15px; border-radius: 6px; background: #4a59a4; color: #fff; font-weight: 700; }
 .search-step-hint { margin-bottom: 10px; color: #277f22; font-size: 13px; font-weight: 700; }
 .place-input { min-height: 52px; height: auto; }
-.place-input input { padding-right: 45px; min-height: 50px; }
-.field-clear { top: 4px; right: 3px; width: 44px; height: 44px; }
 .search-fields { padding-right: 0; }
 .swap-button { position: static; width: auto; align-self: flex-end; height: 38px; min-width: 70px; margin-top: 0; border-radius: 5px; background: #edf4e9; color: #277f22; }
 .swap-button:hover { background: #dfeeda; }
 .search-place-actions { display: flex; margin-top: 6px; }
 .use-location-button { display: flex; align-items: center; gap: 7px; min-height: 44px; font-size: 13px; color: #277f22; text-align: left; }
 .location-error { font-size: 12px; line-height: 1.5; color: #9a4d24; margin-top: 6px; }
-.place-results { max-height: min(350px, 45dvh); }
-.place-results > button { min-height: 60px; padding: 12px; }
-.place-results strong { font-weight: 700; line-height: 1.4; }
-.place-results small { color: #667263; }
 .departure-options { height: auto; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .departure-options button { min-height: 44px; padding: 6px 9px; }
 .departure-options button[aria-pressed=true] { background: #e8f4e2; border-radius: 4px; }
@@ -542,8 +561,6 @@ button {
 .install-platform-links a { padding: 10px 14px; border: 1px solid #a8c49f; border-radius: 6px; color: #277f22; font-weight: 700; }
 .trip-address { display: block; color: #ffffffe0; font-size: 12px; font-weight: 400; line-height: 1.5; margin-top: 4px; }
 .endpoint-coordinate { font-size: 10px; color: #647165; }
-.selected-place-description { display: block; color: #687263; font-size: 11px; line-height: 1.5; padding: 5px 6px 2px; white-space: normal; overflow-wrap: anywhere; }
-.selected-place-description .endpoint-coordinate { display: block; }
 /* Compact journey bar: endpoints first, optional filters below. */
 .planner-layout { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .planner-toolbar { position: relative; z-index: 1190; flex: 0 0 auto; padding: 12px 20px 0; background: #fff; border-bottom: 1px solid #dbe1db; box-shadow: 0 3px 10px #1723190a; }
@@ -564,8 +581,6 @@ button {
 .planner-toolbar .place-input { height: 52px; border-radius: 6px; border-color: #c4cec6; background: #fafcf9; }
 .planner-toolbar .place-input:focus-within { border-color: #298333; outline: 2px solid #29833320; }
 .planner-toolbar .field-label { font-size: 13px; width: auto; padding: 0 8px 0 12px; color: #69796e; font-weight: 600; }
-.planner-toolbar .place-input input { padding-left: 3px; font-size: 16px; }
-.planner-toolbar .field-clear { top: 16px; }
 .planner-toolbar .swap-button { position: static; width: 36px; height: 44px; border-radius: 5px; border: 1px solid #d3dbd2; background: #fff; color: #5b7061; }
 .planner-toolbar .swap-button svg { transform: rotate(90deg); }
 .planner-toolbar .swap-button:hover { background: #edf4eb; }
@@ -644,7 +659,6 @@ button {
   .planner-toolbar .swap-button { grid-column: 2; grid-row: 1 / 3; width: 34px; height: 44px; }
   .planner-toolbar .swap-button svg { transform: none; }
   .planner-toolbar .place-input { height: 44px; }
-  .planner-toolbar .field-clear { top: 12px; }
   .journey-time-controls { margin-top: 8px; flex-wrap: nowrap; }
   .journey-time-controls select { min-height: 44px; flex: 1; padding: 6px; font-size: 12px; }
   .journey-time-controls input { width: 0; flex: 2; order: 0; font-size: 11px; padding: 4px; }
@@ -665,16 +679,13 @@ button {
   .preference-row { gap: 10px; font-size: 12px; }
 }
 .planner-toolbar .swap-button { min-width: 0; align-self: center; }
-.planner-toolbar .place-input input { min-height: 0; }
-.planner-toolbar .field-clear { top: 4px; right: 3px; }
 .settings-dialog button:focus-visible { outline: 3px solid #347eaa; outline-offset: -3px; }
-@media (max-width: 700px) { .planner-toolbar .place-input { min-height: 44px; } .planner-toolbar .field-clear { top: 0; } }
+@media (max-width: 700px) { .planner-toolbar .place-input { min-height: 44px; } }
 @media (max-width: 700px) {
   .planner-filter-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
   .filter-chip { flex: 0 0 auto; white-space: nowrap; min-height: 40px; }
   .filter-reset { flex: 0 0 auto; white-space: nowrap; }
 }
-.planner-toolbar .selected-place-description { display: block; margin-top: 4px; font-size: 10px; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #718074; }
 .planner-toolbar .endpoint-coordinate { display: none; }
 
 .via-row-actions { display: flex; gap: 3px; }
@@ -696,9 +707,6 @@ button {
 .planner-toolbar .swap-button svg { transform: none; }
 .planner-toolbar .place-input { height: 54px; min-height: 54px; background: #fff; border: 0; border-radius: 12px; }
 .planner-toolbar .field-label { width: 51px; color: #51758a; padding-left: 12px; font-size: 12px; }
-.planner-toolbar .place-input input { font-size: 16px; font-weight: 650; padding-left: 2px; }
-.planner-toolbar .selected-place-description { display: none; }
-.planner-toolbar .field-clear { top: 5px; right: 2px; color: #658093; }
 .planner-toolbar .journey-time-controls { margin-top: 10px; flex-wrap: wrap; }
 .journey-time-controls select, .journey-time-controls input { min-height: 42px; background: #ffffffeb; border: 0; border-radius: 20px; color: #3f6a83; }
 .journey-time-controls select { flex: 1; }
@@ -712,18 +720,6 @@ button {
 .planner-toolbar-top { gap: 8px; align-items: center; }
 .planner-toolbar .city-control, .planner-toolbar .payment-controls { min-width: 0; }
 .planner-toolbar .city-control select { min-height: 36px; }
-.place-field.is-editing { z-index: 1210; }
-.place-results { border: 0; border-radius: 14px; padding: 6px; background: #fff; box-shadow: 0 12px 40px #152e4350; max-height: min(420px, 50dvh); min-width: 100%; }
-.place-results > button { border-radius: 10px; min-height: 66px; gap: 10px; padding: 10px 8px; }
-.place-results > button > span:not(.place-result-icon) { flex: 1; }
-.place-result-icon { display: grid !important; place-items: center; width: 36px; height: 36px; flex: 0 0 36px; border-radius: 50%; background: #eef3f7; }
-.place-results strong { color: #344854; font-size: 15px; font-weight: 700; }
-.place-results small { color: #687b89; font-size: 12px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.place-results svg { color: #48758c; }
-.place-results > button.active { background: #eaf4f8; }
-.place-results .choose-place-map { min-height: 42px; border-top: 1px solid #e8edf1; color: #366d90; font-size: 13px; }
-.place-results > p { padding: 8px; font-size: 12px; color: #657d8c; }
-.place-search-progress { margin: 0; }
 .results-pane { padding: 0; }
 .route-list { border: 0; border-radius: 14px; background: transparent; overflow: visible; display: grid; gap: 8px; }
 .route-option { padding: 14px; border: 1px solid #dce5eb; border-radius: 14px; box-shadow: 0 2px 4px #15384e0a; }
@@ -844,14 +840,12 @@ button.departure-choice:hover { background: #e5edf3; }
   .planner-sidebar-scroll { grid-row: 3; padding: 8px 12px 24px; width: 100%; }
   .planner-toolbar .search-fields { gap: 4px 8px; }
   .planner-toolbar .place-input { min-height: 48px; height: 48px; border-radius: 10px; }
-  .planner-toolbar .field-clear { top: 2px; }
   .planner-toolbar .journey-time-controls { margin-top: 7px; flex-wrap: nowrap; }
   .journey-time-controls input { width: 0; flex: 1.5; font-size: 12px; border-radius: 10px; min-height: 40px; }
   .journey-time-controls select { min-height: 40px; font-size: 13px; padding-left: 10px; }
   .planner-toolbar-top { margin-bottom: 7px; }
   .planner-filter-bar { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 8px; }
   .filter-chip { min-height: 32px; font-size: 11px; }
-  .place-results { max-height: min(370px, 42dvh); }
   .planner-layout:has(.trip-panel) { grid-template-rows: minmax(140px, 29dvh) minmax(0, 1fr); }
   .planner-layout:has(.trip-panel) .planner-toolbar { display: none; }
   .planner-layout:has(.trip-panel) .planner-sidebar-scroll { grid-row: 2; padding-top: 12px; border-radius: 18px 18px 0 0; z-index: 2; margin-top: -14px; }

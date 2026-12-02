@@ -23,12 +23,8 @@ export function JourneyPlaceSearch({ places, onInput, onSelect, onSwap, onFocus,
   time: JourneyTimeSelection;
   onTimeChange: (time: JourneyTimeSelection) => void;
 }) {
-  const [origin, setOrigin] = useState('');
-  const [destination, setDestination] = useState('');
-  const originRef = useRef<HTMLInputElement>(null), destinationRef = useRef<HTMLInputElement>(null);
+  const destinationRef = useRef<HTMLButtonElement>(null);
   const [locating, setLocating] = useState(false), [locationError, setLocationError] = useState('');
-  useEffect(() => { if (places.origin) setOrigin(places.origin.name); }, [places.origin]);
-  useEffect(() => { if (places.destination) setDestination(places.destination.name); }, [places.destination]);
 
   function useLocation() {
     setLocationError('');
@@ -41,7 +37,7 @@ export function JourneyPlaceSearch({ places, onInput, onSelect, onSwap, onFocus,
       }
       const place: PlaceResult = { id: 'current-location', name: copy(locale, '我的位置', 'My location'),
         address: '', lat: coords.latitude, lng: coords.longitude, type: 'location', googleMapsUrl: '' };
-      setOrigin(place.name); onSelect('origin', place);
+      onSelect('origin', place);
       if (!places.destination) destinationRef.current?.focus();
     }, () => { setLocating(false); setLocationError(copy(locale, '無法取得位置。請允許位置權限，或輸入起點／在地圖上選擇。', 'Could not get your location. Allow location access, type a start or choose it on the map.')); }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
   }
@@ -52,14 +48,14 @@ export function JourneyPlaceSearch({ places, onInput, onSelect, onSwap, onFocus,
   }}>
     <div className="search-fields">
       <PlaceAutocomplete label={copy(locale, '起點', 'Start')} colorClass="origin-label" locale={locale}
-        value={origin} selectedPlace={places.origin} inputRef={originRef}
-        onFocus={() => onFocus('origin')} onChange={value => { setOrigin(value); onInput('origin'); }}
+        selectedPlace={places.origin} onOpen={() => onFocus('origin')} onClear={() => onInput('origin')}
+        onUseLocation={useLocation} locating={locating}
         onSelect={place => { onSelect('origin', place); if (!places.destination) destinationRef.current?.focus(); }} />
       <button type="button" className="swap-button" aria-label={copy(locale, '交換起點及目的地', 'Swap start and destination')}
-        onClick={() => { setOrigin(destination); setDestination(origin); onSwap(); }}><PlannerIcon name="swap" size={19} /></button>
+        onClick={onSwap}><PlannerIcon name="swap" size={19} /></button>
       <PlaceAutocomplete label={copy(locale, '目的地', 'End')} colorClass="destination-label" locale={locale}
-        value={destination} selectedPlace={places.destination} inputRef={destinationRef}
-        onFocus={() => onFocus('destination')} onChange={value => { setDestination(value); onInput('destination'); }}
+        selectedPlace={places.destination} triggerRef={destinationRef}
+        onOpen={() => onFocus('destination')} onClear={() => onInput('destination')}
         onSelect={place => onSelect('destination', place)} />
     </div>
     {locationVias(places).length > 0 && <div className="via-places">{locationVias(places).map((place, index, all) => <ViaPlaceField key={viaKeys[index] ?? index}
@@ -83,14 +79,12 @@ function ViaPlaceField({ place, index, total, onInput, onSelect, onFocus, onRemo
   place: PlaceResult | null; index: number; total: number; onInput: () => void; onSelect: (place: PlaceResult) => void;
   onFocus: () => void; onRemove: () => void; onMove: (direction: number) => void; locale: PlannerLocale;
 }) {
-  const [value, setValue] = useState(place?.name ?? '');
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (place) setValue(place.name); }, [place]);
-  useEffect(() => { if (!place) input.current?.focus(); }, []);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (!place) trigger.current?.focus(); }, []);
   const label = copy(locale, '\u9014\u7d93', 'Via') + ' ' + (index + 1);
   return <div className="via-place-row">
-    <PlaceAutocomplete label={label} colorClass="via-label" locale={locale} value={value} selectedPlace={place} inputRef={input}
-      onFocus={onFocus} onChange={text => { setValue(text); onInput(); }} onSelect={onSelect} />
+    <PlaceAutocomplete label={label} colorClass="via-label" locale={locale} selectedPlace={place} triggerRef={trigger}
+      onOpen={onFocus} onClear={onInput} onSelect={onSelect} />
     <div className="via-row-actions">
       <button type="button" disabled={!index} aria-label={label + copy(locale, '\u4e0a\u79fb', ' move up')} onClick={() => onMove(-1)}>↑</button>
       <button type="button" disabled={index === total - 1} aria-label={label + copy(locale, '\u4e0b\u79fb', ' move down')} onClick={() => onMove(1)}>↓</button>

@@ -74,7 +74,6 @@ function BusArrivalEstimate({ eta, locale }: { eta: NonNullable<MacauLiveSnapsho
 export function MacauPlanner({ locale }: { locale: 'zh' | 'en' }) {
   const t = (zh: string, en: string) => locale === 'en' ? en : zh;
   const [from, setFrom] = useState<PlaceResult | null>(null), [to, setTo] = useState<PlaceResult | null>(null);
-  const [fromText, setFromText] = useState(''), [toText, setToText] = useState('');
   const [active, setActive] = useState<'from' | 'to'>('from'), [payment, setPayment] = useState<MacauPayment>('cash');
   const [walletPayment, setWalletPayment] = useState<PaymentChoice>('adult-octopus'), [passes, setPasses] = useState<OwnedPass[]>([]), [walletReady, setWalletReady] = useState(false);
   const [timeMode, setTimeMode] = useState('now'), [time, setTime] = useState('');
@@ -102,7 +101,8 @@ export function MacauPlanner({ locale }: { locale: 'zh' | 'en' }) {
   const liveData = useMacauBusPositions(livePatternId);
   const invalidate = () => { searchAbort.current?.abort(); streetAbort.current?.abort(); setRoutes([]); setSelected(null); setSearched(false); setBusy(false); setRefining(false); setStreetBusy(false); setStreet(null); setError(''); setPieces([]); setGeometryNotice(''); };
   function choose(field: 'from' | 'to', place: PlaceResult) {
-    invalidate(); if (field === 'from') { setFrom(place); setFromText(place.name); setActive('to'); } else { setTo(place); setToText(place.name); }
+    invalidate();
+    if (field === 'from') { setFrom(place); setActive('to'); } else { setTo(place); }
   }
   useEffect(() => { try { const saved = readPaymentPreferences(localStorage.getItem('compass-payment-v1')); setPasses(saved.passes); setWalletPayment(saved.payment); } catch { /* optional storage */ } setWalletReady(true); }, []);
   useEffect(() => { if (walletReady) try { localStorage.setItem('compass-payment-v1', JSON.stringify({ payment: walletPayment, passes })); } catch { /* optional storage */ } }, [walletReady, walletPayment, passes]);
@@ -207,9 +207,13 @@ export function MacauPlanner({ locale }: { locale: 'zh' | 'en' }) {
         <div className="mo-tabs" role="tablist" aria-label={t('澳門工具', 'Macao tools')}>{(['plan', 'directory'] as const).map(id => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{id === 'plan' ? t('規劃行程', 'Plan a journey') : t('巴士及輕軌路線', 'Bus & LRT routes')}</button>)}</div>
         {tab === 'plan' && <form id="macau-search" onSubmit={search}>
           <label className="mo-payment">{t('付款方式', 'Payment')}<select aria-label={t('付款方式', 'Payment')} value={payment} onChange={e => { invalidate(); setPayment(e.target.value as MacauPayment); }}><option value="cash">{t('普通成人現金／單程票', 'Adult cash / single ticket')}</option><option value="macau-pass">{t('澳門通／輕軌通', 'Macau Pass / LRT card')}</option><option value="student">{t('合資格學生卡', 'Eligible student card')}</option></select></label>
-          <div className="mo-fields"><PlaceAutocomplete region="macau" label={t('起點', 'Start')} value={fromText} selectedPlace={from} colorClass="origin-label" locale={locale} onFocus={() => setActive('from')} onChange={v => { invalidate(); setFrom(null); setFromText(v); }} onSelect={p => choose('from', p)} />
-            <PlaceAutocomplete region="macau" label={t('終點', 'End')} value={toText} selectedPlace={to} colorClass="destination-label" locale={locale} onFocus={() => setActive('to')} onChange={v => { invalidate(); setTo(null); setToText(v); }} onSelect={p => choose('to', p)} /></div>
-          <div className="mo-actions"><button type="button" onClick={gpsStart}><PlannerIcon name="locate" size={15} />{t('GPS 起點', 'Use my location')}</button><button type="button" onClick={() => { invalidate(); setFrom(to); setTo(from); setFromText(toText); setToText(fromText); }}><PlannerIcon name="swap" size={15} />{t('交換', 'Swap')}</button><span>{t('地圖選點：', 'Map picks: ')}{active === 'from' ? t('起點', 'Start') : t('終點', 'End')}</span></div>
+          <div className="mo-fields">
+            <PlaceAutocomplete region="macau" label={t('起點', 'Start')} selectedPlace={from} colorClass="origin-label" locale={locale}
+              onOpen={() => setActive('from')} onClear={() => { invalidate(); setFrom(null); }} onSelect={p => choose('from', p)} onUseLocation={gpsStart} />
+            <PlaceAutocomplete region="macau" label={t('終點', 'End')} selectedPlace={to} colorClass="destination-label" locale={locale}
+              onOpen={() => setActive('to')} onClear={() => { invalidate(); setTo(null); }} onSelect={p => choose('to', p)} />
+          </div>
+          <div className="mo-actions"><button type="button" onClick={gpsStart}><PlannerIcon name="locate" size={15} />{t('GPS 起點', 'Use my location')}</button><button type="button" onClick={() => { invalidate(); setFrom(to); setTo(from); }}><PlannerIcon name="swap" size={15} />{t('交換', 'Swap')}</button><span>{t('地圖選點：', 'Map picks: ')}{active === 'from' ? t('起點', 'Start') : t('終點', 'End')}</span></div>
           <div className="mo-time"><select aria-label={t('出發或到達', 'Depart or arrive')} value={timeMode} onChange={e => {
             invalidate(); if (timeMode === 'now') setTime(dateInput()); setTimeMode(e.target.value);
           }}><option value="now">{t('現在出發', 'Leave now')}</option><option value="depart">{t('指定出發時間', 'Depart at')}</option><option value="arrive">{t('指定到達時間', 'Arrive by')}</option></select>

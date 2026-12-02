@@ -87,7 +87,7 @@ export function MacauMap({ pieces, from, to, onPick, position, onGps, gpsEnabled
     current.L.circleMarker(point, { radius: 8, color: '#fff', weight: 3, fillColor: '#3478e5', fillOpacity: 1 })
       .bindTooltip(locale === 'en' ? 'Your live location' : '你的位置').addTo(current.gps);
   }, [ready, position, gpsEnabled, locale]);
-  return <section className="macau-map" aria-label={locale === 'en' ? 'Macao map' : '澳門地圖'}>
+  return <section className="macau-map" id="macau-map" tabIndex={-1} aria-label={locale === 'en' ? 'Macao map' : '澳門地圖'}>
     <div ref={container} className="map-canvas" />
     <div className="map-tools"><button type="button" className="map-tool" aria-pressed={gpsEnabled} aria-label={locale === 'en' ? 'Live GPS' : '即時 GPS'} onClick={onGps}><PlannerIcon name="locate" /></button>
       <button type="button" className="map-tool" aria-label={locale === 'en' ? 'Reset Macao map' : '重設澳門地圖'} onClick={() => state.current?.map.setView([22.172, 113.557], 12)}><PlannerIcon name="compass" /></button></div>

@@ -45,6 +45,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ data: localPlaces.filter((place, index, all) => all.findIndex(other => other.id === place.id) === index).slice(0, 6),
       meta: { provider: 'HK public transport / Education Bureau catalogue', localOnly: true } }, { headers: cacheHeaders });
   }
+  if (request.nextUrl.searchParams.get('scope') === 'official') {
+    try {
+      return NextResponse.json({ data: await findGovernmentPlaces(query) }, { headers: cacheHeaders });
+    } catch {
+      return transitFallback();
+    }
+  }
 
   const url = new URL('https://nominatim.openstreetmap.org/search');
   url.searchParams.set('q', `${query}, Hong Kong`);

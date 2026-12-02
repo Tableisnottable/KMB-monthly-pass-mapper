@@ -190,7 +190,7 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
   }, [ready, gpsEnabled, gps.position, locale, followPosition]);
   function locate() { gpsCentered.current = false; setGpsEnabled(value => !value); }
 
-  return <section className="journey-map" id="map" aria-label={copy(locale, '行程地圖', 'Journey map')}>
+  return <section className="journey-map" id="map" tabIndex={-1} aria-label={copy(locale, '行程地圖', 'Journey map')}>
     <div className="map-canvas" ref={container} />
     {pendingPin && !navigating && <div className="map-selection-sheet" aria-label={copy(locale, '使用所選地點', 'Use selected place')}>
       <header><div><strong>{pendingPin.label?.name ?? copy(locale, '地圖所選地點', 'Selected location')}</strong><small>{pendingPin.label?.address ?? copy(locale, '正在查找地點名稱…', 'Finding place name…')}</small></div>
