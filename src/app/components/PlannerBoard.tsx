@@ -141,13 +141,15 @@ export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, end
   useEffect(() => () => selectionRequest.current?.abort(), []);
   const routes = sourceRoutes.map(route => overrides[route.id] ?? route);
   const [selectedId, setSelectedId] = useState('');
-  const [navigating, setNavigating] = useState(false);
+  const [navigation, setNavigation] = useState<{ route: ScoredRoute; places: JourneyLocations; viewKey: string } | null>(null);
   const [navigationPosition, setNavigationPosition] = useState<GeolocationPosition | null>(null);
-  useEffect(() => { setNavigating(false); setNavigationPosition(null); }, [endpoints, selectedId]);
   const [showDetails, setShowDetails] = useState(false);
   const [viewLoaded, setViewLoaded] = useState(false);
   const viewRestored = useRef(false);
   const viewKey = endpoints ? JSON.stringify([endpoints.origin.lat, endpoints.origin.lng, endpoints.destination.lat, endpoints.destination.lng, endpoints.vias?.map(place => [place.lat, place.lng])]) : '';
+  const activeNavigation = navigation?.viewKey === viewKey ? navigation : null;
+  const navigating = activeNavigation !== null;
+  useEffect(() => { setNavigation(null); setNavigationPosition(null); }, [viewKey]);
   useEffect(() => {
     if (!viewKey || !sourceRoutes.length || viewRestored.current) return;
     viewRestored.current = true;
@@ -220,9 +222,25 @@ export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, end
     setTravelMode(null);
     setSelectedId(route.id);
   }
+  function startNavigation(route: ScoredRoute) {
+    setNavigation({ route, places: mapPlaces, viewKey });
+    setShowMap(false);
+    sidebar.current?.scrollTo({ top: 0 });
+  }
+  function stopNavigation() {
+    if (activeNavigation && routes.some(route => route.id === activeNavigation.route.id)) {
+      setSelectedId(activeNavigation.route.id);
+    } else {
+      setShowDetails(false);
+    }
+    setNavigation(null);
+    setNavigationPosition(null);
+    setShowMap(false);
+  }
   return <FareProfileContext.Provider value={fareProfile}><FareLabelContext.Provider value={selectedFareLabel}><div className={'planner-layout' + (navigating ? ' is-navigating' : '')}>{searchPanel}<div className={'planner-workspace' + (showMap ? ' map-visible' : '')}>
     <div className="planner-sidebar-scroll" ref={sidebar}>
-      {navigating && selected && <><JourneyNavigation key={selected.id} route={selected} places={mapPlaces} locale={locale} onStop={() => { setNavigating(false); setNavigationPosition(null); }} onPosition={setNavigationPosition} /><button type="button" className="mobile-map-toggle" onClick={() => setShowMap(true)}>{copy(locale, '顯示地圖', 'Show map')}</button></>}
+      {activeNavigation && <JourneyNavigation key={activeNavigation.route.id} route={activeNavigation.route} places={activeNavigation.places}
+        locale={locale} onStop={stopNavigation} onPosition={setNavigationPosition} onMap={() => setShowMap(true)} />}
       {!navigating && (showDetails && selectedTravel ? <>
         {travelChoices.length > 1 && <div className="walking-alternatives" role="group" aria-label={copy(locale, '步行方案', 'Walking options')}>{travelChoices.map((option, index) => <button type="button" key={index} aria-pressed={option === selectedTravel} onClick={() => setTravelAlternative(index)}><PlannerIcon name="walk" size={18} /><span>{copy(locale, '方案 ', 'Option ') + (index + 1)}<strong>{option.minutes} min</strong><small>{Math.round(option.distanceMetres ?? 0)} m</small></span></button>)}</div>}
         <TravelOptionDetails key={travel.key + selectedTravel.mode} option={selectedTravel} places={mapPlaces} locale={locale} time={time} profile={fareProfile}
@@ -230,7 +248,7 @@ export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, end
         <div className="trip-heading"><button type="button" className="all-results-button" onClick={() => { setShowDetails(false); sidebar.current?.scrollTo({ top: 0 }); }}><span>{copy(locale, '所有行程結果', 'All journey results')}</span><PlannerIcon name="chevron" size={14} /></button><JourneyEndpoints places={mapPlaces} originFallback={selected.legs[0]?.originStop?.name} destinationFallback={selected.legs.at(-1)?.destinationStop?.name} /></div>
         <div className="trip-summary"><RouteSymbols route={selected} locale={locale} /><span className="trip-walk"><PlannerIcon name="walk" size={17} />{selected.legs.every(leg => leg.mode === 'WALK') ? journeyMinutes(selected) : selected.walkTransferTimeMinutes} min</span><span className="route-duration">{journeyMinutes(selected)}<small>min</small></span></div>
         <div className="trip-fare-comparison"><FareComparison routes={[selected]} locale={locale} profile={fareProfile} selectedLabel={selectedFareLabel} /></div>
-        {!navigating && <button type="button" className="start-journey-go" disabled={selecting} onClick={() => { setNavigating(true); setShowMap(false); sidebar.current?.scrollTo({ top: 0 }); }}>GO <PlannerIcon name="arrow" size={22} /></button>}
+        <button type="button" className="start-journey-go" disabled={selecting} onClick={() => startNavigation(selected)}>GO <PlannerIcon name="arrow" size={22} /></button>
         <button type="button" className="mobile-map-toggle" onClick={() => setShowMap(true)}><PlannerIcon name="monitor" size={15} />{copy(locale, '顯示地圖', 'Show Map')}</button>
         {overrides[selected.id] && <div className="departure-selection-note" role="status">{copy(locale, '已更新行程時間', 'Journey times updated')} <button type="button" disabled={selecting} onClick={() => { setOverrides(current => { const next = { ...current }; delete next[selected.id]; return next; }); setDepartureError(''); }}>{copy(locale, '重設', 'Reset')}</button></div>}
         {departureError && <p className="departure-selection-error" role="alert">{departureError}</p>}
@@ -255,7 +273,10 @@ export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, end
       </>)}
     </div>
     <div className="map-pane">
-      <JourneyMap navigating={navigating} followPosition={navigationPosition} route={selectedTravel ? undefined : selected} travel={selectedTravel} places={mapPlaces} onPick={(lat, lng, target, label) => { if (!navigating) { onMapPick(lat, lng, target, label); setShowMap(false); } }} locale={locale} preferences={preferences} />
+      <JourneyMap navigating={navigating} followPosition={navigationPosition}
+        route={activeNavigation?.route ?? (selectedTravel ? undefined : selected)} travel={navigating ? undefined : selectedTravel}
+        places={activeNavigation?.places ?? mapPlaces} onPick={(lat, lng, target, label) => { if (!navigating) { onMapPick(lat, lng, target, label); setShowMap(false); } }}
+        locale={locale} preferences={preferences} />
       <button type="button" className="mobile-close-map" onClick={() => setShowMap(false)}><PlannerIcon name="back" size={17} />{copy(locale, '返回行程', 'Back to journeys')}</button>
     </div>
   </div></div></FareLabelContext.Provider></FareProfileContext.Provider>;

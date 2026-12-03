@@ -9,9 +9,10 @@ import { useLiveLocation } from './useLiveLocation';
 import { navigationDistance, navigationSteps, type NavigationStep } from '../../domain/navigationSteps';
 import { LegArrivalBoard } from './LegArrivalBoard';
 
-export function JourneyNavigation({ route, places, locale, onStop, onPosition }: {
+export function JourneyNavigation({ route, places, locale, onStop, onPosition, onMap }: {
   route: ScoredRoute; places: JourneyLocations; locale: PlannerLocale; onStop: () => void;
   onPosition: (position: GeolocationPosition | null) => void;
+  onMap: () => void;
 }) {
   const gps = useLiveLocation(true);
   const steps = useMemo(() => navigationSteps(route, places), [route, places]);
@@ -51,6 +52,7 @@ export function JourneyNavigation({ route, places, locale, onStop, onPosition }:
   function end() { try { sessionStorage.removeItem(storageKey); } catch {} onStop(); }
   return <section className="journey-navigation" aria-label={copy(locale, '行程導航', 'Journey navigation')}>
     <header><span className="navigation-go">GO</span><strong>{arrival ? copy(locale, '已到達', 'You have arrived') : `${stepIndex + 1} / ${steps.length}`}</strong>
+      <button type="button" className="navigation-map-toggle" onClick={onMap}><PlannerIcon name="pin" size={17} />{copy(locale, '地圖', 'Map')}</button>
       <button type="button" onClick={end}>{copy(locale, '結束', 'End')}</button></header>
     <div className="navigation-progress" role="progressbar" aria-label={copy(locale, '行程進度', 'Journey progress')} aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={arrival ? steps.length : stepIndex}><span style={{ width: `${(arrival ? steps.length : stepIndex) / Math.max(1, steps.length) * 100}%` }} /></div>
     {current && <div className="navigation-instruction" aria-live="polite"><PlannerIcon name={current.kind === 'walk' ? 'walk' : current.kind === 'arrive' ? 'pin' : modeIcon(leg?.mode)} size={32} /><div>

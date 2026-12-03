@@ -865,6 +865,7 @@ button.departure-choice:hover { background: #e5edf3; }
 .journey-navigation header { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .navigation-go { padding: 5px 8px; background: #31ae2b; color: #fff; border-radius: 20px; font-weight: 850; }
 .journey-navigation header button { margin-left: auto; min-height: 40px; padding: 6px; color: #5c7687; }
+.journey-navigation .navigation-map-toggle { display: none; }
 .navigation-instruction { display: flex; gap: 12px; margin: 18px 0; }
 .navigation-instruction > svg { flex-shrink: 0; color: #387398; }
 .navigation-instruction strong { display: block; font-size: 18px; line-height: 1.5; }
@@ -873,7 +874,13 @@ button.departure-choice:hover { background: #e5edf3; }
 .navigation-timing strong { font-size: 21px; }
 .journey-navigation p { color: #718391; font-size: 11px; margin-top: 8px; }
 .navigation-next { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: 10px 0 0; margin-top: 10px; border-top: 1px solid #e3e9ee; min-height: 44px; font-size: 13px; color: #2d8a2c; }
-@media (max-width: 700px) { .planner-layout.is-navigating { grid-template-rows: minmax(140px, 30dvh) minmax(0, 1fr); } .planner-layout.is-navigating .planner-toolbar { display: none; } .planner-layout.is-navigating .planner-sidebar-scroll { grid-row: 2; } }
+@media (max-width: 700px) {
+  .planner-layout.is-navigating { grid-template-rows: minmax(140px, 30dvh) minmax(0, 1fr); }
+  .planner-layout.is-navigating .planner-toolbar { display: none; }
+  .planner-layout.is-navigating .planner-sidebar-scroll { grid-row: 2; }
+  .journey-navigation .navigation-map-toggle { display: inline-flex; align-items: center; gap: 4px; }
+  .journey-navigation .navigation-map-toggle + button { margin-left: 0; }
+}
 
 .walking-alternatives { display: flex; gap: 7px; margin-bottom: 12px; }
 .walking-alternatives button { display: flex; flex: 1; gap: 8px; align-items: center; min-height: 64px; padding: 9px; border-radius: 12px; color: #45687c; background: #fff; border: 2px solid transparent; font-size: 11px; }

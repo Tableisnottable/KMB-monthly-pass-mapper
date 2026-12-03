@@ -35,9 +35,11 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
   const [message, setMessage] = useState('');
   const [tileError, setTileError] = useState(false);
   const [gpsEnabled, setGpsEnabled] = useState(false);
-  const ownGps = useLiveLocation(gpsEnabled && !followPosition);
-  const gps = followPosition ? { position: followPosition, status: 'live' as const } : ownGps;
+  const gps = useLiveLocation(gpsEnabled && !navigating);
+  const position = navigating ? followPosition : gps.position;
   const gpsCentered = useRef(false);
+  const navigationCentered = useRef(false);
+  useEffect(() => { if (!navigating) navigationCentered.current = false; }, [navigating]);
   useEffect(() => { if (origin?.type === 'location') setGpsEnabled(true); }, [origin?.id, origin?.type]);
   const [geometryStatus, setGeometryStatus] = useState<'loading' | 'ready' | 'partial' | 'error'>('loading');
   const [estimatedRoad, setEstimatedRoad] = useState(false);
@@ -60,7 +62,7 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
       state.current = { map, L, routeLayer: L.layerGroup().addTo(map), locationLayer: L.layerGroup().addTo(map) };
       resize = new ResizeObserver(() => {
         map.invalidateSize();
-        if (journeyBounds.current && container.current?.clientWidth && container.current.clientHeight) {
+        if (!navigationCentered.current && journeyBounds.current && container.current?.clientWidth && container.current.clientHeight) {
           map.fitBounds(journeyBounds.current, { padding: fitPadding(container.current), maxZoom: 15, animate: false });
         }
       });
@@ -124,7 +126,7 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
     function fit() {
       if (points.length) {
         journeyBounds.current = L.latLngBounds(points);
-        if (container.current?.clientWidth && container.current.clientHeight) map.fitBounds(journeyBounds.current, { padding: fitPadding(container.current), maxZoom: 15 });
+        if (!navigationCentered.current && container.current?.clientWidth && container.current.clientHeight) map.fitBounds(journeyBounds.current, { padding: fitPadding(container.current), maxZoom: 15 });
       }
     }
     fit();
@@ -180,14 +182,20 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
     const current = state.current;
     if (!ready || !current) return;
     current.locationLayer.clearLayers();
-    if ((!gpsEnabled && !followPosition) || !gps.position) return;
-    const { latitude, longitude, accuracy } = gps.position.coords;
+    if (!position) return;
+    const { latitude, longitude, accuracy } = position.coords;
     const point: Leaflet.LatLngTuple = [latitude, longitude];
     if (Number.isFinite(accuracy) && accuracy > 0) current.L.circle(point, { radius: Math.min(accuracy, 10000), color: '#3478e5', weight: 1, fillOpacity: .12, interactive: false }).addTo(current.locationLayer);
     current.L.circleMarker(point, { radius: 8, color: '#fff', weight: 3, fillColor: '#3478e5', fillOpacity: 1, interactive: false })
       .bindTooltip(copy(locale, '你的位置', 'Your live location')).addTo(current.locationLayer);
-    if (followPosition || !gpsCentered.current) { current.map.setView(point, 16); gpsCentered.current = true; }
-  }, [ready, gpsEnabled, gps.position, locale, followPosition]);
+    if (navigating) {
+      if (navigationCentered.current) current.map.panTo(point, { animate: false });
+      else { current.map.setView(point, 16); navigationCentered.current = true; }
+    } else if (!gpsCentered.current) {
+      current.map.setView(point, 16);
+      gpsCentered.current = true;
+    }
+  }, [ready, position, locale, navigating]);
   function locate() { gpsCentered.current = false; setGpsEnabled(value => !value); }
 
   return <section className="journey-map" id="map" tabIndex={-1} aria-label={copy(locale, '行程地圖', 'Journey map')}>
@@ -199,10 +207,10 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
         onMapPick.current(pendingPin.lat, pendingPin.lng, target, pendingPin.label); setPendingPin(null);
       }}>{copy(locale, zh, en)}</button>)}</div>
     </div>}
-    <div className="map-tools"><button className={'map-tool' + (gpsEnabled ? ' gps-active' : '')} onClick={locate} disabled={!ready} aria-pressed={gpsEnabled} aria-label={gpsEnabled ? copy(locale, '停止即時 GPS', 'Stop live GPS') : copy(locale, '顯示即時 GPS', 'Show live GPS')}><PlannerIcon name="locate" size={20} /></button>
+    <div className="map-tools">{!navigating && <button className={'map-tool' + (gpsEnabled ? ' gps-active' : '')} onClick={locate} disabled={!ready} aria-pressed={gpsEnabled} aria-label={gpsEnabled ? copy(locale, '停止即時 GPS', 'Stop live GPS') : copy(locale, '顯示即時 GPS', 'Show live GPS')}><PlannerIcon name="locate" size={20} /></button>}
       <button className="map-tool" aria-label={copy(locale, '返回香港全境', 'Reset Hong Kong map')} onClick={() => state.current?.map.setView([22.303, 114.164], 14)}><PlannerIcon name="compass" size={20} /></button></div>
     {!ready && !message && <div className="map-loading"><span className="planner-spinner" />{copy(locale, '正在載入地圖…', 'Loading the map…')}</div>}
-    {gpsEnabled && <div className="map-gps-status" role="status">{gps.status === 'live' ? copy(locale, '即時 GPS · 精確度約 ', 'Live GPS · accuracy about ') + Math.round(gps.position?.coords.accuracy ?? 0) + ' m'
+    {gpsEnabled && !navigating && <div className="map-gps-status" role="status">{gps.status === 'live' ? copy(locale, '即時 GPS · 精確度約 ', 'Live GPS · accuracy about ') + Math.round(gps.position?.coords.accuracy ?? 0) + ' m'
       : gps.status === 'denied' ? copy(locale, 'GPS 權限被拒，請在瀏覽器設定允許定位。', 'GPS permission denied. Allow location in browser settings.')
         : gps.status === 'unavailable' ? copy(locale, '暫時無法取得 GPS，請檢查定位設定。', 'GPS unavailable. Check your location settings.')
           : gps.status === 'paused' ? copy(locale, 'GPS 已暫停；返回 App 後恢復。', 'GPS paused; resumes when you return.') : copy(locale, '正在取得即時 GPS…', 'Finding live GPS…')}
