@@ -50,6 +50,7 @@ export function RouteDetails({ route, locale, weights = DEFAULT_WEIGHTS, profile
         <span className="step-marker step-operator-marker" style={routeBadgeStyle(legOperator(leg), leg.routeNumber)}><PlannerIcon name={modeIcon(leg.mode)} size={16} /></span>
         <div><strong>{leg.mode === 'WALK' ? copy(locale, '步行', 'Walk') : operatorName(legOperator(leg), locale) + ' · ' + (leg.routeNumber || modeLabel(leg.mode, locale))} {leg.mode !== 'WALK' && <DepartureBadge departure={leg.liveDepartures?.[0] ?? { status: leg.serviceStatus ?? 'UNVERIFIED' }} locale={locale} />}</strong>
           <small>{leg.originStop?.name} → {leg.destinationStop?.name}</small>
+          {leg.mode === 'SUBWAY' && <small><a className="departure-timetable-link" href="https://www.pokeguide.com/" target="_blank" rel="noreferrer">{copy(locale, '用 Pokeguide 查車廂及車門', 'Find carriage and door in Pokeguide')} ↗</a></small>}
           {leg.routeName && <small>{leg.routeName}</small>}
           {leg.departureTime && leg.arrivalTime && <small>{hongKongTimeLabel(leg.departureTime)} → {hongKongTimeLabel(leg.arrivalTime)} HKT</small>}
           {leg.mode !== 'WALK' && leg.fareStatus !== 'UNAVAILABLE' && <small className="leg-adult-fare">{copy(locale, '無月票 ', 'Without pass ')}HK${(leg.fare ?? 0).toFixed(2)}{leg.fareStatus === 'FULL_FARE' ? ' · ' + copy(locale, '全程票價上限', 'full-fare upper bound') : leg.fare === 0 ? ' · ' + copy(locale, '已包括在鐵路票價內', 'included in rail fare') : ''}</small>}

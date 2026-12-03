@@ -7,7 +7,7 @@ import { copy, readyJourney, locationVias, type JourneyField, type JourneyLocati
 import type { PlaceResult } from './PlaceAutocomplete';
 import { hongKongInputValue, type JourneyTimeSelection } from '../../engine/journeyTime';
 
-export function JourneyPlaceSearch({ places, onInput, onSelect, onSwap, onFocus, onSearch, searching, locale, time, onTimeChange, viaKeys, onViaAdd, onViaRemove, onViaMove }: {
+export function JourneyPlaceSearch({ places, onInput, onSelect, onSwap, onFocus, onMap, onSearch, searching, locale, time, onTimeChange, viaKeys, onViaAdd, onViaRemove, onViaMove }: {
   places: JourneyLocations;
   viaKeys: string[];
   onViaAdd: () => void;
@@ -17,6 +17,7 @@ export function JourneyPlaceSearch({ places, onInput, onSelect, onSwap, onFocus,
   onSelect: (field: JourneyField, place: PlaceResult) => void;
   onSwap: () => void;
   onFocus: (field: JourneyField) => void;
+  onMap: (field: JourneyField) => void;
   onSearch: () => void;
   searching: boolean;
   locale: PlannerLocale;
@@ -48,19 +49,19 @@ export function JourneyPlaceSearch({ places, onInput, onSelect, onSwap, onFocus,
   }}>
     <div className="search-fields">
       <PlaceAutocomplete label={copy(locale, '起點', 'Start')} colorClass="origin-label" locale={locale}
-        selectedPlace={places.origin} onOpen={() => onFocus('origin')} onClear={() => onInput('origin')}
+        selectedPlace={places.origin} onOpen={() => onFocus('origin')} onClear={() => onInput('origin')} onMap={() => onMap('origin')}
         onUseLocation={useLocation} locating={locating}
         onSelect={place => { onSelect('origin', place); if (!places.destination) destinationRef.current?.focus(); }} />
       <button type="button" className="swap-button" aria-label={copy(locale, '交換起點及目的地', 'Swap start and destination')}
         onClick={onSwap}><PlannerIcon name="swap" size={19} /></button>
       <PlaceAutocomplete label={copy(locale, '目的地', 'End')} colorClass="destination-label" locale={locale}
         selectedPlace={places.destination} triggerRef={destinationRef}
-        onOpen={() => onFocus('destination')} onClear={() => onInput('destination')}
+        onOpen={() => onFocus('destination')} onClear={() => onInput('destination')} onMap={() => onMap('destination')}
         onSelect={place => onSelect('destination', place)} />
     </div>
     {locationVias(places).length > 0 && <div className="via-places">{locationVias(places).map((place, index, all) => <ViaPlaceField key={viaKeys[index] ?? index}
       place={place} index={index} total={all.length} onInput={() => onInput(`via:${index}`)} onSelect={value => onSelect(`via:${index}`, value)}
-      onFocus={() => onFocus(`via:${index}`)} onRemove={() => onViaRemove(index)} onMove={direction => onViaMove(index, direction)} locale={locale} />)}</div>}
+      onFocus={() => onFocus(`via:${index}`)} onMap={() => onMap(`via:${index}`)} onRemove={() => onViaRemove(index)} onMove={direction => onViaMove(index, direction)} locale={locale} />)}</div>}
     <div className="journey-time-controls">
       <label className="sr-only" htmlFor="journey-time-mode">{copy(locale, '出發或抵達時間', 'Departure or arrival time')}</label>
       <select id="journey-time-mode" value={time.mode} onChange={event => onTimeChange({ mode: event.target.value as JourneyTimeSelection['mode'], value: time.value || hongKongInputValue(new Date(Date.now() + 3600000)) })}>
@@ -75,16 +76,16 @@ export function JourneyPlaceSearch({ places, onInput, onSelect, onSwap, onFocus,
   </form>;
 }
 
-function ViaPlaceField({ place, index, total, onInput, onSelect, onFocus, onRemove, onMove, locale }: {
+function ViaPlaceField({ place, index, total, onInput, onSelect, onFocus, onMap, onRemove, onMove, locale }: {
   place: PlaceResult | null; index: number; total: number; onInput: () => void; onSelect: (place: PlaceResult) => void;
-  onFocus: () => void; onRemove: () => void; onMove: (direction: number) => void; locale: PlannerLocale;
+  onFocus: () => void; onMap: () => void; onRemove: () => void; onMove: (direction: number) => void; locale: PlannerLocale;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (!place) trigger.current?.focus(); }, []);
   const label = copy(locale, '\u9014\u7d93', 'Via') + ' ' + (index + 1);
   return <div className="via-place-row">
     <PlaceAutocomplete label={label} colorClass="via-label" locale={locale} selectedPlace={place} triggerRef={trigger}
-      onOpen={onFocus} onClear={onInput} onSelect={onSelect} />
+      onOpen={onFocus} onClear={onInput} onSelect={onSelect} onMap={onMap} />
     <div className="via-row-actions">
       <button type="button" disabled={!index} aria-label={label + copy(locale, '\u4e0a\u79fb', ' move up')} onClick={() => onMove(-1)}>↑</button>
       <button type="button" disabled={index === total - 1} aria-label={label + copy(locale, '\u4e0b\u79fb', ' move down')} onClick={() => onMove(1)}>↓</button>

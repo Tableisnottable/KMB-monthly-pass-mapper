@@ -25,6 +25,13 @@ describe('GO step construction', () => {
     const walk = { ...route, legs: [{ ...route.legs[0], mode: 'WALK', originStop: start, destinationStop: end }] };
     expect(navigationSteps(walk, { origin: start, destination: end }).map(step => step.kind)).toEqual(['walk', 'arrive']);
   });
+  it('guides passengers through a via point before walking to the next boarding stop', () => {
+    const via = { id: 'via', name: 'Via', lat: 22.312, lng: 114.101 };
+    const onward = { ...route, viaStops: [{ stop: via, legIndex: 1 }],
+      legs: [...route.legs, { ...route.legs[0], id: 'bus-2', originStop: end, destinationStop: start }] };
+    const walks = navigationSteps(onward, { origin: board, destination: start }).filter(step => step.kind === 'walk');
+    expect(walks.map(step => [step.from.id, step.to.id, step.viaIndex])).toEqual([['alight', 'via', 0], ['via', 'end', undefined]]);
+  });
   it('rejects inaccurate and absent GPS fixes for automatic proximity progress', () => {
     expect(navigationDistance({ latitude: board.lat, longitude: board.lng, accuracy: 5 }, board)).toBe(0);
     expect(navigationDistance({ latitude: board.lat, longitude: board.lng, accuracy: 500 }, board)).toBeUndefined();

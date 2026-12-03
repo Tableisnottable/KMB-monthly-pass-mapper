@@ -75,6 +75,7 @@ export function MacauPlanner({ locale }: { locale: 'zh' | 'en' }) {
   const t = (zh: string, en: string) => locale === 'en' ? en : zh;
   const [from, setFrom] = useState<PlaceResult | null>(null), [to, setTo] = useState<PlaceResult | null>(null);
   const [active, setActive] = useState<'from' | 'to'>('from'), [payment, setPayment] = useState<MacauPayment>('cash');
+  const [mapPickField, setMapPickField] = useState<'from' | 'to' | null>(null);
   const [walletPayment, setWalletPayment] = useState<PaymentChoice>('adult-octopus'), [passes, setPasses] = useState<OwnedPass[]>([]), [walletReady, setWalletReady] = useState(false);
   const [timeMode, setTimeMode] = useState('now'), [time, setTime] = useState('');
   const [companies, setCompanies] = useState(defaultCompanies), [weights, setWeights] = useState({ ...DEFAULT_WEIGHTS });
@@ -209,9 +210,9 @@ export function MacauPlanner({ locale }: { locale: 'zh' | 'en' }) {
           <label className="mo-payment">{t('付款方式', 'Payment')}<select aria-label={t('付款方式', 'Payment')} value={payment} onChange={e => { invalidate(); setPayment(e.target.value as MacauPayment); }}><option value="cash">{t('普通成人現金／單程票', 'Adult cash / single ticket')}</option><option value="macau-pass">{t('澳門通／輕軌通', 'Macau Pass / LRT card')}</option><option value="student">{t('合資格學生卡', 'Eligible student card')}</option></select></label>
           <div className="mo-fields">
             <PlaceAutocomplete region="macau" label={t('起點', 'Start')} selectedPlace={from} colorClass="origin-label" locale={locale}
-              onOpen={() => setActive('from')} onClear={() => { invalidate(); setFrom(null); }} onSelect={p => choose('from', p)} onUseLocation={gpsStart} />
+              onOpen={() => setActive('from')} onMap={() => setMapPickField('from')} onClear={() => { invalidate(); setFrom(null); }} onSelect={p => choose('from', p)} onUseLocation={gpsStart} />
             <PlaceAutocomplete region="macau" label={t('終點', 'End')} selectedPlace={to} colorClass="destination-label" locale={locale}
-              onOpen={() => setActive('to')} onClear={() => { invalidate(); setTo(null); }} onSelect={p => choose('to', p)} />
+              onOpen={() => setActive('to')} onMap={() => setMapPickField('to')} onClear={() => { invalidate(); setTo(null); }} onSelect={p => choose('to', p)} />
           </div>
           <div className="mo-actions"><button type="button" onClick={gpsStart}><PlannerIcon name="locate" size={15} />{t('GPS 起點', 'Use my location')}</button><button type="button" onClick={() => { invalidate(); setFrom(to); setTo(from); }}><PlannerIcon name="swap" size={15} />{t('交換', 'Swap')}</button><span>{t('地圖選點：', 'Map picks: ')}{active === 'from' ? t('起點', 'Start') : t('終點', 'End')}</span></div>
           <div className="mo-time"><select aria-label={t('出發或到達', 'Depart or arrive')} value={timeMode} onChange={e => {
@@ -294,10 +295,14 @@ export function MacauPlanner({ locale }: { locale: 'zh' | 'en' }) {
         <ul><li><a href="https://bis.dsat.gov.mo:37812/macauweb/" target="_blank" rel="noreferrer">DSAT {t('巴士報站', 'Bus information')}</a></li><li><a href="https://www.macaotourism.gov.mo/en/travelessential/before-you-travel/local-transportation" target="_blank" rel="noreferrer">MGTO {t('本地交通及票價', 'Local transport & bus fares')}</a></li><li><a href="https://www.mlm.com.mo/en/route.html" target="_blank" rel="noreferrer">Macao LRT {t('路網及服務時間', 'Network & hours')}</a></li><li><a href="https://www.mlm.com.mo/en/general_ticket.html" target="_blank" rel="noreferrer">Macao LRT {t('普通票價', 'General fares')}</a> · <a href="https://www.mlm.com.mo/en/concessionary_ticket.html" target="_blank" rel="noreferrer">{t('優惠票', 'Concessions')}</a></li><li><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors (ODbL)</a> · Geofabrik · FOSSGIS / OSRM</li></ul>
       </details>
     </aside><MacauMap locale={locale} pieces={pieces} from={tab === 'directory' ? directoryPoints.from : from} to={tab === 'directory' ? directoryPoints.to : to} gpsEnabled={gpsEnabled} position={gps.position}
+      pickTarget={mapPickField} onCancelPick={() => setMapPickField(null)}
       pattern={tab === 'directory' ? directory ?? undefined : undefined} buses={tab === 'directory' ? liveData?.vehicles : undefined}
       onStop={index => document.getElementById(`mo-route-stop-${index}`)?.scrollIntoView({ block: 'nearest' })}
       onGps={() => { pendingGps.current = false; setGpsEnabled(v => !v); }} onPick={(lat, lng) => {
-      if (!inMacau(lat, lng)) { setError(t('請選擇澳門範圍內的位置。', 'Choose a point inside Macao.')); return; } choose(active, mapPlace(lat, lng, t('地圖選點', 'Map location'))); setTab('plan');
+      if (!inMacau(lat, lng)) { setError(t('請選擇澳門範圍內的位置。', 'Choose a point inside Macao.')); return; }
+      choose(mapPickField ?? active, mapPlace(lat, lng, t('地圖選點', 'Map location')));
+      setMapPickField(null);
+      setTab('plan');
     }} /></div>
   </main>;
 }

@@ -29,6 +29,7 @@ import coverageSnapshot from '../../data/transport/manifest.json';
 import { encodePlannerSession, PLANNER_SESSION_KEY, readPlannerSession } from './plannerSession';
 import { ReleaseNotes } from './ReleaseNotes';
 import type { MapPickLabel, MapPickTarget } from './JourneyMap';
+import { withinRoutingArea } from '../../domain/routingArea';
 
 interface JourneyMeta {
   source?: string;
@@ -72,6 +73,7 @@ export function JourneyPlanner({ initialRoutes, locale = 'zh' }: { initialRoutes
   const [viaKeys, setViaKeys] = useState<string[]>([]);
   const nextViaKey = useRef(0);
   const [activeField, setActiveField] = useState<JourneyField>('origin');
+  const [mapPickField, setMapPickField] = useState<JourneyField | null>(null);
   const [endpoints, setEndpoints] = useState<{ origin: PlaceResult; destination: PlaceResult; vias?: PlaceResult[] } | null>(null);
   const activeSearch = useRef<AbortController | null>(null);
   const [sessionLoaded, setSessionLoaded] = useState(false);
@@ -142,6 +144,23 @@ export function JourneyPlanner({ initialRoutes, locale = 'zh' }: { initialRoutes
     setSearching(false); setRoutes([]); setMeta(null); setSearched(false); setError(null); setEndpoints(null);
   }
 
+  function journeyQuery(origin: PlaceResult, destination: PlaceResult, vias: PlaceResult[], searchTime: JourneyTimeSelection, applied: PlannerSettings) {
+    const params = new URLSearchParams({ fromLat: String(origin.lat), fromLon: String(origin.lng), toLat: String(destination.lat), toLon: String(destination.lng), lang: locale });
+    appendJourneyVias(params, vias);
+    params.set('timeMode', searchTime.mode);
+    params.set('operators', Object.entries(applied.companies).filter(([, level]) => level !== 'ban').map(([id]) => id).join(','));
+    params.set('requiredOperators', Object.entries(applied.companies).filter(([, level]) => level === 'must').map(([id]) => id).join(','));
+    params.set('modes', Object.entries(applied.transport).filter(([, level]) => level !== 'ban').map(([id]) => id).join(','));
+    params.set('requiredModes', Object.entries(applied.transport).filter(([, level]) => level === 'must').map(([id]) => id).join(','));
+    params.set('walkComparison', String(applied.comparisons.walk));
+    params.set('weights', JSON.stringify(applied.weights));
+    params.set('preferences', JSON.stringify(applied.preferences));
+    params.set('changeMinutes', String(applied.changeMinutes));
+    params.set('limits', JSON.stringify(applied.limits));
+    if (searchTime.mode !== 'now') params.set('time', searchTime.value + ':00+08:00');
+    return params;
+  }
+
   async function handleSearch(origin: PlaceResult, destination: PlaceResult, applied = { companies, transport, comparisons, preferences, changeMinutes, weights, limits }, background = false, signal?: AbortSignal, vias: PlaceResult[] = locationVias(places).filter((p): p is PlaceResult => Boolean(p))) {
     if (background && activeSearch.current) return;
     activeSearch.current?.abort();
@@ -151,17 +170,7 @@ export function JourneyPlanner({ initialRoutes, locale = 'zh' }: { initialRoutes
     const abort = () => controller.abort(); signal?.addEventListener('abort', abort, { once: true });
     const timeout = window.setTimeout(() => controller.abort(), 60_000);
     try {
-      const params = new URLSearchParams({ fromLat: String(origin.lat), fromLon: String(origin.lng), toLat: String(destination.lat), toLon: String(destination.lng), lang: locale });
-      appendJourneyVias(params, vias);
-      params.set('timeMode', time.mode);
-      params.set('operators', Object.entries(applied.companies).filter(([, level]) => level !== 'ban').map(([id]) => id).join(','));
-      params.set('requiredOperators', Object.entries(applied.companies).filter(([, level]) => level === 'must').map(([id]) => id).join(','));
-      params.set('modes', Object.entries(applied.transport).filter(([, level]) => level !== 'ban').map(([id]) => id).join(','));
-      params.set('requiredModes', Object.entries(applied.transport).filter(([, level]) => level === 'must').map(([id]) => id).join(','));
-      params.set('walkComparison', String(applied.comparisons.walk));
-      params.set('weights', JSON.stringify(applied.weights)); params.set('preferences', JSON.stringify(applied.preferences)); params.set('changeMinutes', String(applied.changeMinutes));
-      params.set('limits', JSON.stringify(applied.limits));
-      if (time.mode !== 'now') params.set('time', time.value + ':00+08:00');
+      const params = journeyQuery(origin, destination, vias, time, applied);
       if (!background) {
         const previewParams = new URLSearchParams(params); previewParams.set('phase', 'preview');
         try {
@@ -192,6 +201,43 @@ export function JourneyPlanner({ initialRoutes, locale = 'zh' }: { initialRoutes
       window.clearTimeout(timeout);
       signal?.removeEventListener('abort', abort);
       if (activeSearch.current === controller) { setSearching(false); setRefining(false); activeSearch.current = null; }
+    }
+  }
+
+  async function replanFromPosition(position: GeolocationPosition, destination: PlaceResult, vias: PlaceResult[], signal: AbortSignal) {
+    const { latitude: lat, longitude: lng } = position.coords;
+    if (!withinRoutingArea(lat, lng)) throw new Error(copy(locale, '目前位置超出規劃範圍。', 'Your current location is outside the routing area.'));
+    const origin: PlaceResult = { id: 'current-location', name: copy(locale, '我的位置', 'My location'), address: '', lat, lng, type: 'location', googleMapsUrl: '' };
+    const now = { mode: 'now', value: '' } as const;
+    if (signal.aborted) return false;
+    activeSearch.current?.abort();
+    const controller = new AbortController();
+    activeSearch.current = controller;
+    setRefining(false);
+    setSearching(false);
+    const cancel = () => controller.abort();
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      const params = journeyQuery(origin, destination, vias, now, { companies, transport, comparisons, preferences, changeMinutes, weights, limits });
+      const response = await fetch('/api/journey?' + params, { cache: 'no-store', signal: controller.signal });
+      if (!response.ok) throw new Error(copy(locale, '重新規劃失敗，請再試。', 'Could not replan. Try again.'));
+      const payload = await response.json() as { data?: ScoredRoute[]; meta?: JourneyMeta };
+      if (controller.signal.aborted || activeSearch.current !== controller) return false;
+      const matchingRoutes = payload.data?.filter(route => journeyMatchesEndpoints(route, origin, destination)) ?? [];
+      if (!matchingRoutes.some(route => !route.legs.some(leg => leg.serviceEnded))) return false;
+      const next = { origin, destination, vias };
+      setPlaces(next);
+      setEndpoints(next);
+      setViaKeys(vias.map(() => 'via-' + nextViaKey.current++));
+      setTime(now);
+      setRoutes(matchingRoutes);
+      setMeta(payload.meta ?? null);
+      setError(null);
+      setSearched(true);
+      return true;
+    } finally {
+      signal.removeEventListener('abort', cancel);
+      if (activeSearch.current === controller) activeSearch.current = null;
     }
   }
 
@@ -264,6 +310,7 @@ export function JourneyPlanner({ initialRoutes, locale = 'zh' }: { initialRoutes
   }
 
   function pickMapPoint(lat: number, lng: number, field: MapPickTarget = activeField, label?: MapPickLabel) {
+    setMapPickField(null);
     const name = label?.name ?? (field === 'new-via' || field.startsWith('via:') ? copy(locale, '地圖所選途經點', 'Via selected on map') : field === 'origin' ? copy(locale, '地圖所選起點', 'Start selected on map') : copy(locale, '地圖所選目的地', 'Destination selected on map'));
     const place: PlaceResult = { id: 'map-' + lat + ',' + lng + '-' + Date.now(), name,
       address: label?.address ?? copy(locale, '正在查找街道及鄰近地標…', 'Finding the street and nearby landmarks…'), lat, lng, type: 'map', googleMapsUrl: '' };
@@ -290,10 +337,18 @@ export function JourneyPlanner({ initialRoutes, locale = 'zh' }: { initialRoutes
     ['importance', '重要性', 'Importance', customWeights(weights) ? copy(locale, '自訂', 'Custom') : 0],
   ];
   const settingsChanged = filterSections.some(([, , , count]) => Boolean(count));
-  const searchPanel = <section className="planner-toolbar" id="journey" aria-label={copy(locale, '規劃行程', 'Plan a journey')}>
+  const home = !places.origin && !places.destination && !locationVias(places).length;
+  const searchPanel = <section className={'planner-toolbar' + (home ? ' planner-home' : '')} id="journey" aria-label={copy(locale, '規劃行程', 'Plan a journey')}>
     <div className="planner-toolbar-top"><h1 className="sr-only">{copy(locale, activeCity.nameTc, activeCity.nameEn)}</h1>
       <RegionSwitcher current="hong-kong" locale={locale} /><PaymentControl value={payment} onChange={setPayment} passes={passes} onPasses={setPasses} locale={locale} /></div>
-    <JourneyPlaceSearch places={places} viaKeys={viaKeys} onViaAdd={addVia} onViaRemove={removeVia} onViaMove={moveVia} onInput={editPlace} onSelect={selectPlace} onFocus={setActiveField}
+    {home && <nav className="planner-home-shortcuts" aria-label={copy(locale, '交通捷徑', 'Transport shortcuts')}>
+      <button type="button" onClick={() => setMapPickField('origin')}><PlannerIcon name="layers" />{copy(locale, '地圖', 'Map')}</button>
+      <a href={'/routes?lang=' + locale}><PlannerIcon name="bus" />{copy(locale, '巴士', 'Buses')}</a>
+      <a href={'/timetables?mode=SUBWAY&lang=' + locale}><PlannerIcon name="train" />{copy(locale, '港鐵', 'MTR')}</a>
+      <a href={'/timetables?mode=FERRY&lang=' + locale}><PlannerIcon name="ferry" />{copy(locale, '渡輪', 'Ferries')}</a>
+      <a href={'/traffic?lang=' + locale}><PlannerIcon name="info" />{copy(locale, '交通消息', 'Alerts')}</a>
+    </nav>}
+    <JourneyPlaceSearch places={places} viaKeys={viaKeys} onViaAdd={addVia} onViaRemove={removeVia} onViaMove={moveVia} onInput={editPlace} onSelect={selectPlace} onFocus={setActiveField} onMap={setMapPickField}
       onSwap={swap} onSearch={() => { if (places.origin && places.destination && readyJourney(places)) void handleSearch(places.origin, places.destination); }}
       searching={searching} locale={locale} time={time} onTimeChange={value => { resetJourney(); setTime(value); }} />
     <div className="planner-filter-bar" role="group" aria-label={copy(locale, '行程篩選器', 'Journey filters')}>
@@ -325,7 +380,8 @@ export function JourneyPlanner({ initialRoutes, locale = 'zh' }: { initialRoutes
       </nav>
     </header>
     <PlannerBoard changeMinutes={changeMinutes} limits={limits} routes={routes} searchPanel={searchPanel} emptyHint={emptyHint} endpoints={endpoints}
-      places={places} onMapPick={pickMapPoint} locale={locale} fareProfile={fareProfile} selectedFareLabel={selectedFareLabel} preferences={preferences} time={time} weights={weights} comparisons={comparisons} />
+      places={places} onMapPick={pickMapPoint} mapPickField={mapPickField} onCancelMapPick={() => setMapPickField(null)} onReplan={replanFromPosition}
+      locale={locale} fareProfile={fareProfile} selectedFareLabel={selectedFareLabel} preferences={preferences} time={time} weights={weights} comparisons={comparisons} />
     <dialog className="menu-dialog" ref={menuDialog} onCancel={() => setMenuOpen(false)} onClose={() => setMenuOpen(false)}>
       <div className="dialog-heading"><strong>Transit Compass HK</strong><button type="button" onClick={() => setMenuOpen(false)} aria-label={copy(locale, '關閉選單', 'Close menu')}><PlannerIcon name="close" size={22} /></button></div>
       <nav aria-label={copy(locale, '更多選項', 'More options')}><a href={'/routes?lang=' + locale}>{copy(locale, '查巴士路線', 'Browse bus routes')}</a><a href={locale === 'en' ? '/en' : '/'}>{copy(locale, '規劃行程', 'Get Me Somewhere')}</a><button type="button" onClick={() => { setMenuOpen(false); setArrivalsOpen(true); }}>{copy(locale, '到站時間', 'Live arrivals')}</button><a href={'/timetables?lang=' + locale}>{copy(locale, '營辦商及班次時間表', 'Companies & timetables')}</a><a href="/traffic">{copy(locale, '道路交通消息', 'Road traffic')}</a><a href="/updates">{copy(locale, '巴士服務消息', 'Bus service updates')}</a><a href={'/install?lang=' + locale}>{copy(locale, '安裝 App', 'Install app')}</a><a href={locale === 'en' ? '/' : '/en'}>{locale === 'en' ? '繁體中文' : 'English'}</a></nav>

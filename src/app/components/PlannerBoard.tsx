@@ -7,7 +7,7 @@ import { JourneyMap, type MapPickLabel, type MapPickTarget } from './JourneyMap'
 import { PlannerIcon } from './PlannerIcon';
 import { RouteDetails } from './RouteDetails';
 import { hongKongTimeLabel } from '../../engine/journeyTime';
-import { copy, fareLabel, hasEndedService, journeyMinutes, totalWalkMinutes, legOperator, modeIcon, modeLabel, routeBadgeStyle, routeSignColours, type JourneyLocations, type PlannerLocale } from './plannerUi';
+import { copy, fareLabel, hasEndedService, journeyMinutes, totalWalkMinutes, legOperator, modeIcon, modeLabel, routeBadgeStyle, routeSignColours, type JourneyField, type JourneyLocations, type PlannerLocale } from './plannerUi';
 import { combinedLegChoices, groupDurationLabel, groupPassFareLabel, groupStudentFareLabel, groupJourneysByStops, type JourneyGroup, type JourneySort } from './journeyGroups';
 import { FareComparison } from './FareComparison';
 import { KMB_PASS_RULES } from '../../domain/monthlyPass';
@@ -22,6 +22,7 @@ import { corridorChoices, routeCorridors, type RoutePreferences } from '../../do
 import { transportFetch } from '../../browser/transportClient';
 import type { LiveDeparture } from '../../data/networkTimetable';
 import type { JourneyLimits } from '../../domain/journeyLimits';
+import type { NavigationStep } from '../../domain/navigationSteps';
 import { STUDENT_FARE_SOURCE } from '../../domain/journeyFares';
 import { JourneyEndpoints } from './JourneyEndpoints';
 import { JourneyNavigation } from './JourneyNavigation';
@@ -117,13 +118,16 @@ function JourneySortControl({ value, onChange, fareBasis, onFareBasis, locale }:
   </label>;
 }
 
-export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, endpoints, places, onMapPick, fareProfile, selectedFareLabel, preferences, time, weights, comparisons, changeMinutes = 3, limits, locale = 'zh' }: {
+export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, endpoints, places, onMapPick, mapPickField, onCancelMapPick, onReplan, fareProfile, selectedFareLabel, preferences, time, weights, comparisons, changeMinutes = 3, limits, locale = 'zh' }: {
   routes: ScoredRoute[];
   searchPanel: ReactNode;
   emptyHint?: string;
   endpoints: { origin: PlaceResult; destination: PlaceResult; vias?: PlaceResult[] } | null;
   places: JourneyLocations;
   onMapPick: (lat: number, lng: number, target?: MapPickTarget, label?: MapPickLabel) => void;
+  mapPickField: JourneyField | null;
+  onCancelMapPick: () => void;
+  onReplan: (position: GeolocationPosition, destination: PlaceResult, vias: PlaceResult[], signal: AbortSignal) => Promise<boolean>;
   locale?: PlannerLocale;
   fareProfile: FareProfile;
   selectedFareLabel?: string;
@@ -237,10 +241,29 @@ export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, end
     setNavigationPosition(null);
     setShowMap(false);
   }
+  async function replan(position: GeolocationPosition, step: NavigationStep, signal: AbortSignal) {
+    const destination = activeNavigation?.places.destination;
+    if (!activeNavigation || !destination) return false;
+    const { route, places: journeyPlaces } = activeNavigation;
+    const vias = (journeyPlaces.vias ?? (journeyPlaces.via ? [journeyPlaces.via] : [])).filter((place, index): place is PlaceResult => {
+      const marker = route.viaStops?.[index] ?? (index === 0 && route.viaLegIndex !== undefined ? { legIndex: route.viaLegIndex } : undefined);
+      return !!place && (!marker || marker.legIndex > step.legIndex ||
+        (marker.legIndex === step.legIndex && step.viaIndex !== undefined && index >= step.viaIndex));
+    });
+    const found = await onReplan(position, destination, vias, signal);
+    if (found && !signal.aborted) {
+      setNavigation(null);
+      setNavigationPosition(null);
+      setShowDetails(false);
+      setShowMap(false);
+      sidebar.current?.scrollTo({ top: 0 });
+    }
+    return found;
+  }
   return <FareProfileContext.Provider value={fareProfile}><FareLabelContext.Provider value={selectedFareLabel}><div className={'planner-layout' + (navigating ? ' is-navigating' : '')}>{searchPanel}<div className={'planner-workspace' + (showMap ? ' map-visible' : '')}>
     <div className="planner-sidebar-scroll" ref={sidebar}>
       {activeNavigation && <JourneyNavigation key={activeNavigation.route.id} route={activeNavigation.route} places={activeNavigation.places}
-        locale={locale} onStop={stopNavigation} onPosition={setNavigationPosition} onMap={() => setShowMap(true)} />}
+        locale={locale} onStop={stopNavigation} onPosition={setNavigationPosition} onMap={() => setShowMap(true)} onReplan={replan} />}
       {!navigating && (showDetails && selectedTravel ? <>
         {travelChoices.length > 1 && <div className="walking-alternatives" role="group" aria-label={copy(locale, '步行方案', 'Walking options')}>{travelChoices.map((option, index) => <button type="button" key={index} aria-pressed={option === selectedTravel} onClick={() => setTravelAlternative(index)}><PlannerIcon name="walk" size={18} /><span>{copy(locale, '方案 ', 'Option ') + (index + 1)}<strong>{option.minutes} min</strong><small>{Math.round(option.distanceMetres ?? 0)} m</small></span></button>)}</div>}
         <TravelOptionDetails key={travel.key + selectedTravel.mode} option={selectedTravel} places={mapPlaces} locale={locale} time={time} profile={fareProfile}
@@ -272,8 +295,9 @@ export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, end
         </section>
       </>)}
     </div>
-    <div className="map-pane">
+    <div className={'map-pane' + (mapPickField ? ' endpoint-map-expanded' : '')}>
       <JourneyMap navigating={navigating} followPosition={navigationPosition}
+        pickTarget={mapPickField} onCancelPick={onCancelMapPick}
         route={activeNavigation?.route ?? (selectedTravel ? undefined : selected)} travel={navigating ? undefined : selectedTravel}
         places={activeNavigation?.places ?? mapPlaces} onPick={(lat, lng, target, label) => { if (!navigating) { onMapPick(lat, lng, target, label); setShowMap(false); } }}
         locale={locale} preferences={preferences} />

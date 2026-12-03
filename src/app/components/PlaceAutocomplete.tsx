@@ -32,12 +32,13 @@ function appendPlaces(previous: PlaceResult[], incoming: PlaceResult[]) {
   })].slice(0, 20);
 }
 
-export function PlaceAutocomplete({ label, colorClass, onClear, onSelect, onOpen, onUseLocation, locating, selectedPlace, triggerRef, locale = 'zh', region = 'hk' }: {
+export function PlaceAutocomplete({ label, colorClass, onClear, onSelect, onOpen, onMap, onUseLocation, locating, selectedPlace, triggerRef, locale = 'zh', region = 'hk' }: {
   label: string;
   colorClass: string;
   onClear: () => void;
   onSelect: (place: PlaceResult) => void;
   onOpen: () => void;
+  onMap: () => void;
   onUseLocation?: () => void;
   locating?: boolean;
   selectedPlace?: PlaceResult | null;
@@ -162,9 +163,7 @@ export function PlaceAutocomplete({ label, colorClass, onClear, onSelect, onOpen
 
   function selectMap() {
     closePicker();
-    const map = document.getElementById(region === 'macau' ? 'macau-map' : 'map');
-    map?.focus({ preventScroll: true });
-    map?.scrollIntoView({ block: 'nearest' });
+    onMap();
   }
 
   return <div className="place-field">

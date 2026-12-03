@@ -880,6 +880,8 @@ button.departure-choice:hover { background: #e5edf3; }
 .navigation-step-actions > button:first-child { min-height: 48px; padding: 9px 14px; border-radius: 10px; background: #edf3ef; font-size: 12px; }
 .navigation-step-actions > button:disabled { opacity: .4; }
 .navigation-step-actions .navigation-next { flex: 1; background: #238449; color: #fff; border: 0; border-radius: 10px; margin: 0; padding: 12px; }
+.navigation-replan { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-bottom: 10px; padding: 0 12px; border-radius: 9px; background: #e9f4ef; color: #205947; font-size: 13px; font-weight: 700; }
+.navigation-replan:disabled { opacity: .65; }
 .navigation-step-list { margin-top: 20px; padding: 0; list-style: none; }
 .navigation-step-list li { display: flex; align-items: center; gap: 12px; padding: 13px 0; border-top: 1px solid #e4ece7; font-size: 12px; color: #61766a; }
 .navigation-step-list li > span { display: grid; place-items: center; flex-shrink: 0; width: 27px; height: 27px; border-radius: 50%; background: #e7eee9; }
@@ -934,6 +936,19 @@ button.departure-choice:hover { background: #e5edf3; }
 .navigation-go { padding: 5px 8px; background: #31ae2b; color: #fff; border-radius: 20px; font-weight: 850; }
 .journey-navigation header button { margin-left: auto; min-height: 40px; padding: 6px; color: #5c7687; }
 .journey-navigation .navigation-map-toggle { display: none; }
+.planner-home-shortcuts { display: none; }
+html:has(.endpoint-map-expanded) { overflow: hidden; }
+.compass-app .endpoint-map-expanded { position: fixed; inset: 0; width: 100%; height: 100dvh; z-index: 2500; }
+.compass-app:has(.endpoint-map-expanded) :is(.app-header, .planner-toolbar, .planner-sidebar-scroll, .mo-sidebar) { visibility: hidden; }
+.endpoint-map-expanded .map-tools { top: auto; bottom: max(110px, 15dvh); }
+.endpoint-map-expanded .map-caption, .endpoint-map-expanded .mobile-close-map, .endpoint-map-expanded .map-gps-status { display: none; }
+.endpoint-map-bar { position: absolute; z-index: 1050; inset: max(12px, env(safe-area-inset-top)) 12px auto; display: flex; gap: 10px; align-items: center; width: max-content; max-width: calc(100% - 24px); padding: 6px 14px 6px 6px; border-radius: 14px; background: #fff; color: #223e35; box-shadow: 0 3px 20px #243c4040; }
+.endpoint-map-bar button { display: grid; place-items: center; min-height: 44px; min-width: 44px; border-radius: 9px; background: #e8f3ee; }
+.endpoint-map-bar strong, .endpoint-map-bar small { display: block; }
+.endpoint-map-bar small { margin-top: 2px; color: #48695d; font-size: 12px; }
+.endpoint-map-expanded .map-selection-sheet { bottom: max(26px, env(safe-area-inset-bottom)); }
+.endpoint-map-confirm > div { margin-top: 8px; }
+.endpoint-map-confirm button:disabled { opacity: .55; }
 .navigation-instruction { display: flex; gap: 12px; margin: 18px 0; }
 .navigation-instruction > svg { flex-shrink: 0; color: #387398; }
 .navigation-instruction strong { display: block; font-size: 18px; line-height: 1.5; }
@@ -948,6 +963,15 @@ button.departure-choice:hover { background: #e5edf3; }
   .planner-layout.is-navigating .planner-sidebar-scroll { grid-row: 2; }
   .journey-navigation .navigation-map-toggle { display: inline-flex; align-items: center; gap: 4px; }
   .journey-navigation .navigation-map-toggle + button { margin-left: 0; }
+  .planner-layout:has(.planner-home) { grid-template-rows: minmax(170px, 32dvh) auto minmax(0, 1fr); }
+  .planner-home, .planner-layout:has(.planner-home) .planner-sidebar-scroll { background: #1c6757; }
+  .planner-home-shortcuts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 10px 0 12px; }
+  .planner-home-shortcuts > * { display: grid; justify-items: center; align-content: center; gap: 5px; min-height: 57px; border-radius: 10px; background: #ffffff19; color: #fff; text-align: center; font-size: 11px; font-weight: 700; }
+  .planner-home-shortcuts > *:hover { background: #ffffff30; }
+  .planner-home .search-fields .place-field:first-child { grid-row: 2; }
+  .planner-home .search-fields .place-field:last-child { grid-row: 1; }
+  .planner-home .place-field:last-child .place-trigger { min-height: 54px; }
+  .planner-home .place-field:last-child .place-trigger-value strong { font-size: 17px; }
 }
 
 .walking-alternatives { display: flex; gap: 7px; margin-bottom: 12px; }

@@ -21,7 +21,11 @@ const fitPadding = (element: HTMLDivElement | null): Leaflet.PointTuple => [
 
 export type MapPickTarget = JourneyField | 'new-via';
 export type MapPickLabel = { name: string; address: string };
-export function JourneyMap({ route, travel, places, onPick, locale, preferences, followPosition, navigating = false }: { route?: ScoredRoute; travel?: TravelOption; places: JourneyLocations; onPick: (lat: number, lng: number, target?: MapPickTarget, label?: MapPickLabel) => void; locale: PlannerLocale; preferences?: RoutePreferences; followPosition?: GeolocationPosition | null; navigating?: boolean }) {
+export function JourneyMap({ route, travel, places, onPick, locale, preferences, followPosition, navigating = false, pickTarget, onCancelPick }: {
+  route?: ScoredRoute; travel?: TravelOption; places: JourneyLocations; locale: PlannerLocale; preferences?: RoutePreferences;
+  onPick: (lat: number, lng: number, target?: MapPickTarget, label?: MapPickLabel) => void;
+  followPosition?: GeolocationPosition | null; navigating?: boolean; pickTarget?: JourneyField | null; onCancelPick?: () => void;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const state = useRef<MapState | null>(null);
   const journeyBounds = useRef<Leaflet.LatLngBounds | null>(null);
@@ -30,6 +34,11 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
   useEffect(() => { onMapPick.current = onPick; }, [onPick]);
   const [ready, setReady] = useState(false);
   const [pendingPin, setPendingPin] = useState<{ lat: number; lng: number; label?: MapPickLabel } | null>(null);
+  const closePicker = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    setPendingPin(null);
+    if (pickTarget) closePicker.current?.focus();
+  }, [pickTarget]);
   const navigationActive = useRef(navigating);
   useEffect(() => { navigationActive.current = navigating; if (navigating) setPendingPin(null); }, [navigating]);
   const [message, setMessage] = useState('');
@@ -198,12 +207,20 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
   }, [ready, position, locale, navigating]);
   function locate() { gpsCentered.current = false; setGpsEnabled(value => !value); }
 
-  return <section className="journey-map" id="map" tabIndex={-1} aria-label={copy(locale, '行程地圖', 'Journey map')}>
+  const pickLabel = pickTarget === 'origin' ? copy(locale, '選擇起點', 'Choose start')
+    : pickTarget === 'destination' ? copy(locale, '選擇目的地', 'Choose destination') : copy(locale, '選擇途經點', 'Choose via point');
+  return <section className="journey-map" id="map" tabIndex={-1} role={pickTarget ? 'dialog' : undefined} aria-modal={pickTarget ? true : undefined}
+    aria-label={pickTarget ? pickLabel : copy(locale, '行程地圖', 'Journey map')}
+    onKeyDown={event => { if (pickTarget && event.key === 'Escape') { event.preventDefault(); onCancelPick?.(); } }}>
     <div className="map-canvas" ref={container} />
+    {pickTarget && <div className="endpoint-map-bar">
+      <button type="button" ref={closePicker} onClick={onCancelPick} aria-label={copy(locale, '取消地圖選點', 'Cancel map selection')}><PlannerIcon name="back" /></button>
+      <div><strong>{pickLabel}</strong><small>{copy(locale, '點選地圖上的位置', 'Tap a location on the map')}</small></div>
+    </div>}
     {pendingPin && !navigating && <div className="map-selection-sheet" aria-label={copy(locale, '使用所選地點', 'Use selected place')}>
       <header><div><strong>{pendingPin.label?.name ?? copy(locale, '地圖所選地點', 'Selected location')}</strong><small>{pendingPin.label?.address ?? copy(locale, '正在查找地點名稱…', 'Finding place name…')}</small></div>
         <button type="button" aria-label={copy(locale, '取消選點', 'Cancel map selection')} onClick={() => setPendingPin(null)}>×</button></header>
-      <div>{([['origin', '設為起點', 'Start here'], ['destination', '設為目的地', 'Go here'], ['new-via', '加入途經點', 'Add via']] as const).map(([target, zh, en]) => <button type="button" key={target} onClick={() => {
+      <div>{(pickTarget ? [[pickTarget, '確認位置', 'Confirm location']] as const : [['origin', '設為起點', 'Start here'], ['destination', '設為目的地', 'Go here'], ['new-via', '加入途經點', 'Add via']] as const).map(([target, zh, en]) => <button type="button" key={target} onClick={() => {
         onMapPick.current(pendingPin.lat, pendingPin.lng, target, pendingPin.label); setPendingPin(null);
       }}>{copy(locale, zh, en)}</button>)}</div>
     </div>}
