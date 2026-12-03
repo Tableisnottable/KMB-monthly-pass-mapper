@@ -51,11 +51,11 @@ export async function GET(request: NextRequest) {
     liveArrivals: ['KMB', 'LWB', 'CTB', 'KMB+CTB', 'LWB+CTB', 'MTR', 'LRT', 'GMB'].includes(operator.id),
     })), { ...residentsOperator, routeCount: timetableRoutes.filter(isResidentsService).length,
       timetablePatterns: residentPatterns.filter(pattern => pattern.w.length > 0).length,
-      scheduleRecords: residentPatterns.reduce((sum, pattern) => sum + pattern.w.length, 0) }] });
+      scheduleRecords: residentPatterns.reduce((sum, pattern) => sum + pattern.w.length, 0) }] }, { headers: { 'Cache-Control': 'public, max-age=3600' } });
   }
   if (resource === 'residents') {
     const resident = residentsRoute(p.get('route') ?? '');
-    return resident ? NextResponse.json({ resident, meta: residentsDirectoryMeta })
+    return resident ? NextResponse.json({ resident, meta: residentsDirectoryMeta }, { headers: { 'Cache-Control': 'public, max-age=3600' } })
       : NextResponse.json({ error: 'Unknown residents’ service.' }, { status: 404 });
   }
   if (resource === 'pattern-stops') {
@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
         p.get('stop') ?? undefined, position === null ? undefined : position.trim() ? Number(position) : NaN);
       return NextResponse.json({ ...data, slots: publishedTimetableSlots(data.entries), company: operatorInfo(data.route[1]), residentDocument: residentsRoutes.find(route => route.number === data.route[2]), meta: { timezone: 'Asia/Hong_Kong',
         importedOn: transportCoverage.importedOn, source: transportCoverage.sources['td-gtfs-en.zip'],
-        frequencyEndExclusive: true, allPublishedWindows: true } });
+        frequencyEndExclusive: true, allPublishedWindows: true } }, { headers: { 'Cache-Control': 'public, max-age=3600' } });
     } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Invalid timetable lookup.' }, { status: 400 }); }
   }
   const query = (p.get('q') ?? '').trim().toLowerCase();
@@ -92,7 +92,7 @@ export async function GET(request: NextRequest) {
     const data = searchTimetableRoutes(query, operator, mode);
     const offset = Math.max(0, Math.floor(Number(p.get('offset')) || 0));
     return NextResponse.json({ data: data.slice(offset, offset + limit).map(r => ({ ...r,
-      company: r.operator === 'RESIDENTS' ? residentsOperator : operatorInfo(r.operator) })), total: data.length, hasMore: offset + limit < data.length });
+      company: r.operator === 'RESIDENTS' ? residentsOperator : operatorInfo(r.operator) })), total: data.length, hasMore: offset + limit < data.length }, { headers: { 'Cache-Control': 'public, max-age=3600' } });
   }
   if (resource === 'stops') {
     const needle = normalizeTransitQuery(query);

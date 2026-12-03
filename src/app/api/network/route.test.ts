@@ -193,10 +193,14 @@ describe('All-network catalogue', () => {
     const index = networkPatterns.findIndex(pattern => pattern.w.length > 5);
     const pattern = networkPatterns[index];
     const params = new URLSearchParams({ resource: 'timetable', route: networkRoutes[pattern.r][0], pattern: pattern.id, date: '2026-11-13' });
-    const data = await (await lookup(params.toString())).json();
+    const response = await lookup(params.toString());
+    expect(response.headers.get('Cache-Control')).toBe('public, max-age=3600');
+    const data = await response.json();
     expect(data.entries.length).toBeGreaterThan(1);
     expect(data.meta.allPublishedWindows).toBe(true);
     expect(data.company.id).toBe(networkRoutes[pattern.r][1]);
+    expect(typeof data.variants[0].activeOnDate).toBe('boolean');
+    expect(typeof data.variants[0].stops[0].offsetMinutes).toBe('number');
     expect((await lookup('resource=timetable&route=missing&date=2026-02-30')).status).toBe(400);
   });
   it('keeps live added departures for routes with no next scheduled departure', async () => {

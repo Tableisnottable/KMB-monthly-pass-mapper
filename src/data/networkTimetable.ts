@@ -294,9 +294,14 @@ export function routeTimetable(routeId: string, serviceDate: string, patternId?:
   if (routeIndex < 0) throw new Error('Unknown route.');
   const variants = (routePatterns.get(routeIndex) ?? []).map(index => {
     const pattern = networkPatterns[index];
+    const activeWindows = pattern.w.filter(window => serviceCalendarStatus(window[0], day).active);
+    const sampleWindow = activeWindows[0] ?? pattern.w[0];
+    const duration = sampleWindow?.[4] ?? pattern.t.at(-1) ?? 0;
     return { id: pattern.id, direction: pattern.d, origin: networkStops[pattern.s[0]],
       destination: networkStops[pattern.s[pattern.s.length - 1]],
+      activeOnDate: activeWindows.length > 0, entryCount: activeWindows.length,
       stops: pattern.s.map((stop, position) => ({ id: networkStops[stop][0], nameTc: networkStops[stop][1], nameEn: networkStops[stop][2], position,
+        offsetMinutes: Math.round(stopOffset(pattern, position, duration, sampleWindow?.[5])),
         canBoard: pattern.p[position] === 0 && position < pattern.s.length - 1 })) };
   });
   const selected = patternId ? variants.find(variant => variant.id === patternId) : variants[0];
