@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
 
@@ -64,7 +64,14 @@ async function main() {
   }, 'Route directions');
 
   const ids = [...new Set(routes.flatMap(route => route.stops.map(row => row.stop)))].sort();
+  const cachedStops = new Map();
+  if (process.argv.includes('--reuse-stops')) {
+    const previous = JSON.parse(await readFile(join(outputDir, 'citybusStops.json'), 'utf8'));
+    for (const stop of previous.stops) cachedStops.set(stop.stop, stop);
+  }
   const stops = await mapPool(ids, async id => {
+    const cached = cachedStops.get(id);
+    if (cached) return cached;
     const stop = await fetchData(`/stop/${encodeURIComponent(id)}`);
     if (stop?.stop !== id || !Number.isFinite(Number(stop.lat)) || !Number.isFinite(Number(stop.long))) {
       throw new Error(`Invalid coordinates for stop ${id}`);

@@ -1,7 +1,7 @@
 import { getCitybusEta, getKmbStopEta, getKmbStops, getKmbRouteStops, type TransitStopRecord } from './hkTransitApi';
 import { getStaticCitybusRouteStops, getStaticCitybusStops } from './citybusStopsStatic';
 import { longWinSpecialService } from './longWinSpecialServices';
-import { getStaticKmbRouteStops } from './kmbRouteStopsStatic';
+import { getStaticKmbRouteStops, getStaticKmbStopVariants } from './kmbRouteStopsStatic';
 import { networkPatterns, networkRoutes, networkStops, networkStop, type NetworkPattern, type NetworkRoute } from './transportNetwork';
 import { haversineKm } from '../engine/journeyHelpers';
 import type { Segment, Route } from '../engine/UpgradedScoringEngine';
@@ -185,20 +185,26 @@ function matchBusStops(leg: Segment, stops: TransitStopRecord[], citybus: boolea
   let match: { stop: string; seq: number; dir: string; distance: number } | undefined;
   const byId = new Map(stops.map(s => [s.stop, s]));
   for (const bound of ['inbound', 'outbound'] as const) {
-    const sequence = citybus ? getStaticCitybusRouteStops(leg.routeNumber!, bound) : getStaticKmbRouteStops(leg.routeNumber!, bound);
-    if (!sequence) continue;
-    for (let i = 0; i < sequence.length - 1; i++) {
-      const a = byId.get(sequence[i].stop);
-      if (!a) continue;
-      const originDistance = haversineKm(a.lat, a.long, leg.originStop!.lat!, leg.originStop!.lng!);
-      if (originDistance > 0.15) continue;
-      for (let j = i + 1; j < sequence.length; j++) {
-        const b = byId.get(sequence[j].stop);
-        if (!b) continue;
-        const destinationDistance = haversineKm(b.lat, b.long, leg.destinationStop!.lat!, leg.destinationStop!.lng!);
-        const distance = originDistance + destinationDistance;
-        if (destinationDistance <= 0.2 && (!match || distance < match.distance)) {
-          match = { stop: a.stop, seq: sequence[i].seq, dir: bound === 'outbound' ? 'O' : 'I', distance };
+    const sequences = citybus ? [getStaticCitybusRouteStops(leg.routeNumber!, bound)] : getStaticKmbStopVariants(leg.routeNumber!, bound);
+    for (const sequence of sequences) {
+      if (!sequence) continue;
+      for (let i = 0; i < sequence.length - 1; i++) {
+        const a = byId.get(sequence[i].stop);
+        if (!a) continue;
+        const originDistance = haversineKm(a.lat, a.long, leg.originStop!.lat!, leg.originStop!.lng!);
+        if (originDistance > 0.15) continue;
+        for (let j = i + 1; j < sequence.length; j++) {
+          const b = byId.get(sequence[j].stop);
+          if (!b) continue;
+          const destinationDistance = haversineKm(b.lat, b.long, leg.destinationStop!.lat!, leg.destinationStop!.lng!);
+          const distance = originDistance + destinationDistance;
+          // Prefer a sequence that fits the number of stops in this journey.
+          const expectedStops = leg.alightingIndex !== undefined && leg.boardingIndex !== undefined
+            ? leg.alightingIndex - leg.boardingIndex : j - i;
+          const score = distance + Math.min(20, Math.abs(j - i - expectedStops)) * .015;
+          if (destinationDistance <= 0.2 && (!match || score < match.distance)) {
+            match = { stop: a.stop, seq: sequence[i].seq, dir: bound === 'outbound' ? 'O' : 'I', distance: score };
+          }
         }
       }
     }
@@ -210,8 +216,8 @@ async function resolveBusStop(leg: Segment, stops: TransitStopRecord[], citybus:
   const pattern = networkPatterns[leg.networkPattern!];
   const special = citybus ? undefined : longWinSpecialService(pattern.id);
   if (!special) return matchBusStops(leg, stops, citybus);
-  const sequence = (await getKmbRouteStops('E32A', special.bound, special.serviceType))
-    .slice().sort((a, b) => Number(a.seq) - Number(b.seq));
+  const sequence = getStaticKmbRouteStops('E32A', special.bound, special.serviceType)
+    ?? (await getKmbRouteStops('E32A', special.bound, special.serviceType)).slice().sort((a, b) => Number(a.seq) - Number(b.seq));
   if (sequence.length !== pattern.s.length || sequence[special.seq - 1]?.stop !== special.providerStop) return undefined;
   const position = leg.boardingIndex ?? 0;
   const row = sequence[position];

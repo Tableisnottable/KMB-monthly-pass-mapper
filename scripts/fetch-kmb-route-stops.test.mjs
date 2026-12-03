@@ -65,22 +65,24 @@ test('keeps timeout active while reading the response body', async () => {
   assert.equal(attempts, 4);
 });
 
-for (const scenario of ['request failure', 'empty catalog', 'invalid stop sequence']) {
+for (const scenario of ['request failure', 'empty catalog', 'invalid stop sequence', 'missing variant', 'duplicate stop position']) {
   test(`preserves previous snapshot on ${scenario}`, async t => {
     const directory = mkdtempSync(join(tmpdir(), 'kmb-fetch-test-'));
     t.after(() => rmSync(directory, { recursive: true, force: true }));
     const outputPath = join(directory, 'snapshot.json');
     writeFileSync(outputPath, 'previous snapshot');
     await assert.rejects(main({ outputPath, log() {}, warn() {}, fetchData: async url => {
-      if (url.endsWith('/route/')) return { data: scenario === 'empty catalog' ? [] : [{ route: '110' }] };
+      const regular = { route: '110', bound: 'O', service_type: '1' };
+      if (url.endsWith('/route/')) return { data: scenario === 'empty catalog' ? [] : [regular, { ...regular, service_type: '2' }] };
       if (scenario === 'request failure') throw new Error('Offline');
-      return { data: [{ seq: 'invalid', stop: 'STOP' }] };
+      const stop = { ...regular, seq: scenario === 'invalid stop sequence' ? 'invalid' : '1', stop: 'STOP' };
+      return { data: scenario === 'duplicate stop position' ? [stop, stop, { ...stop, service_type: '2' }] : [stop] };
     } }));
     assert.equal(readFileSync(outputPath, 'utf8'), 'previous snapshot');
   });
 }
 
-test('writes a complete snapshot after a transient failure, retaining empty loop directions', async t => {
+test('writes all published service variants, including a one-way loop, after a transient failure', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'kmb-fetch-test-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const outputPath = join(directory, 'snapshot.json');
@@ -88,17 +90,19 @@ test('writes a complete snapshot after a transient failure, retaining empty loop
   await main({ outputPath, log() {}, warn() {}, fetchData: url => fetchJson(url, {
     delay: noDelay,
     fetchImpl: async url => {
-      if (url.endsWith('/route/')) return response([{ route: '110' }, { route: '110' }]);
-      if (url.includes('/inbound/')) return response([]);
+      const regular = { route: '110', bound: 'O', service_type: '1' };
+      const special = { ...regular, service_type: '2' };
+      if (url.endsWith('/route/')) return response([regular, special]);
       if (!failed) { failed = true; throw new Error('Transient outage'); }
-      return response([{ seq: '2', stop: 'B' }, { seq: '1', stop: 'A' }]);
+      return response([{ ...regular, seq: '2', stop: 'B' }, { ...special, seq: '1', stop: 'C' }, { ...regular, seq: '1', stop: 'A' }]);
     },
   }) });
   const manifest = JSON.parse(readFileSync(outputPath, 'utf8'));
   const routes = manifest.files.flatMap(name => JSON.parse(readFileSync(join(directory, name), 'utf8')).routes);
   assert.equal(routes.length, 2);
   assert.deepEqual(routes[0].stops, [{ seq: 1, stop: 'A' }, { seq: 2, stop: 'B' }]);
-  assert.deepEqual(routes[1].stops, []);
+  assert.equal(routes[1].serviceType, '2');
+  assert.deepEqual(routes[1].stops, [{ seq: 1, stop: 'C' }]);
 });
 
 test('splits a complete snapshot larger than 1 MB into small source files without losing routes', t => {

@@ -35,11 +35,17 @@ jobs:
           python -m unittest discover -s scripts
       - id: cadence
         run: echo "weekday=$(TZ=Asia/Hong_Kong date +%u)" >> "$GITHUB_OUTPUT"
-      - name: Refresh weekly bus stops
-        if: github.event_name == 'workflow_dispatch' || steps.cadence.outputs.weekday == '7'
+      - name: Refresh daily KMB and Long Win stop sequences
+        continue-on-error: true
+        run: node scripts/fetch-kmb-route-stops.mjs
+      - name: Refresh daily Citybus stop sequences
+        continue-on-error: true
         run: |
-          node scripts/fetch-kmb-route-stops.mjs
-          node scripts/fetch-citybus-data.mjs
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ steps.cadence.outputs.weekday }}" = "7" ]; then
+            node scripts/fetch-citybus-data.mjs
+          else
+            node scripts/fetch-citybus-data.mjs --reuse-stops
+          fi
       - name: Refresh weekly road and track geometry
         if: github.event_name == 'workflow_dispatch' || steps.cadence.outputs.weekday == '7'
         run: |

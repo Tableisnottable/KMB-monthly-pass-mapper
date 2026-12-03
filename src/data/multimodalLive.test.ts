@@ -3,11 +3,11 @@ import { networkPatterns, networkRoutes, networkStop, networkStops } from './tra
 import { enrichJourneyArrivals, enrichTerminalArrivals, providerTimestamp } from './multimodalLive';
 import type { Route } from '../engine/UpgradedScoringEngine';
 import { getCitybusEta, getKmbStops, getKmbStopEta } from './hkTransitApi';
-import { getStaticKmbRouteStops } from './kmbRouteStopsStatic';
+import { getStaticKmbStopVariants } from './kmbRouteStopsStatic';
 import { retimeConnections } from '../engine/multimodalJourney';
 
 vi.mock('./hkTransitApi', () => ({ getKmbStops: vi.fn(async () => []), getKmbStopEta: vi.fn(async () => []), getCitybusEta: vi.fn(async () => []) }));
-vi.mock('./kmbRouteStopsStatic', () => ({ getStaticKmbRouteStops: vi.fn(() => undefined) }));
+vi.mock('./kmbRouteStopsStatic', () => ({ getStaticKmbStopVariants: vi.fn(() => []), getStaticKmbRouteStops: vi.fn(() => undefined) }));
 const now = new Date('2026-11-13T04:00:00Z');
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -31,8 +31,8 @@ describe('Official live arrivals', () => {
       { stop: 'terminal-previous', name_tc: '', name_en: '', lat: origin.lat!, long: origin.lng! },
       { stop: 'terminal-last', name_tc: '', name_en: '', lat: destination.lat!, long: destination.lng! },
     ]);
-    vi.mocked(getStaticKmbRouteStops).mockImplementation((_route, bound) => bound === 'outbound'
-      ? [{ stop: 'terminal-previous', seq: 1 }, { stop: 'terminal-last', seq: 2 }] : undefined);
+    vi.mocked(getStaticKmbStopVariants).mockImplementation((_route, bound) => bound === 'outbound'
+      ? [[{ stop: 'terminal-previous', seq: 1 }, { stop: 'terminal-last', seq: 2 }]] : []);
     vi.mocked(getKmbStopEta).mockResolvedValue([1, 2].map(() => ({ route: routeNumber, dir: 'O', seq: 1, dest_tc: '', dest_en: '',
       eta: new Date(now.getTime() + 5 * 60000).toISOString(), rmk_tc: '', data_timestamp: now.toISOString() })));
     const route: Route = { id: 'terminal-live', legs: [{ operator: 'KMB', mode: 'BUS', routeNumber,
@@ -106,8 +106,8 @@ describe('Official live arrivals', () => {
       { stop: 'mock-origin', name_tc: '', name_en: '', lat: origin.lat!, long: origin.lng! },
       { stop: 'mock-destination', name_tc: '', name_en: '', lat: destination.lat!, long: destination.lng! },
     ]);
-    vi.mocked(getStaticKmbRouteStops).mockImplementation((_route, bound) => bound === 'outbound'
-      ? [{ stop: 'mock-origin', seq: 1 }, { stop: 'mock-destination', seq: 2 }] : undefined);
+    vi.mocked(getStaticKmbStopVariants).mockImplementation((_route, bound) => bound === 'outbound'
+      ? [[{ stop: 'mock-origin', seq: 1 }, { stop: 'mock-destination', seq: 2 }]] : []);
     vi.mocked(getKmbStopEta).mockResolvedValue([3, 8, 8].map(minutes => ({ route: routeNumber, dir: 'O', seq: 1,
       dest_tc: '', dest_en: '', eta: new Date(now.getTime() + minutes * 60000).toISOString(),
       rmk_tc: minutes === 3 ? '加班車' : '', data_timestamp: now.toISOString() })));
@@ -129,8 +129,8 @@ describe('Official live arrivals', () => {
       { stop: 'scheduled-origin', name_tc: '', name_en: '', lat: origin.lat!, long: origin.lng! },
       { stop: 'scheduled-destination', name_tc: '', name_en: '', lat: destination.lat!, long: destination.lng! },
     ]);
-    vi.mocked(getStaticKmbRouteStops).mockImplementation((_route, bound) => bound === 'outbound'
-      ? [{ stop: 'scheduled-origin', seq: 1 }, { stop: 'scheduled-destination', seq: 2 }] : undefined);
+    vi.mocked(getStaticKmbStopVariants).mockImplementation((_route, bound) => bound === 'outbound'
+      ? [[{ stop: 'scheduled-origin', seq: 1 }, { stop: 'scheduled-destination', seq: 2 }]] : []);
     vi.mocked(getKmbStopEta).mockResolvedValue([{ route: routeNumber, dir: 'O', seq: 1, dest_tc: '', dest_en: '',
       eta: new Date(now.getTime() + 8 * 60000).toISOString(), rmk_tc: '', rmk_en: remark, data_timestamp: now.toISOString() }]);
     const route: Route = { id: 'scheduled-bus', originWalkMinutes: 2, destinationWalkMinutes: 0,
@@ -153,7 +153,7 @@ describe('Official live arrivals', () => {
       { stop: 'cancel-origin', name_tc: '', name_en: '', lat: origin.lat!, long: origin.lng! },
       { stop: 'cancel-destination', name_tc: '', name_en: '', lat: destination.lat!, long: destination.lng! },
     ]);
-    vi.mocked(getStaticKmbRouteStops).mockImplementation((_route, bound) => bound === 'outbound' ? [{ stop: 'cancel-origin', seq: 1 }, { stop: 'cancel-destination', seq: 2 }] : undefined);
+    vi.mocked(getStaticKmbStopVariants).mockImplementation((_route, bound) => bound === 'outbound' ? [[{ stop: 'cancel-origin', seq: 1 }, { stop: 'cancel-destination', seq: 2 }]] : []);
     vi.mocked(getKmbStopEta).mockResolvedValue([
       { route: 'B10', dir: 'O', seq: 1, dest_tc: '', dest_en: '', eta: null, rmk_tc: '班次取消', data_timestamp: now.toISOString() },
       { route: 'B10', dir: 'O', seq: 1, dest_tc: '', dest_en: '', eta: new Date(now.getTime() + 10 * 60000).toISOString(), rmk_tc: '', data_timestamp: now.toISOString() },
