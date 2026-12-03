@@ -3,6 +3,8 @@ import { networkStops } from './networkStops';
 export { networkStops } from './networkStops';
 import manifest from './transport/manifest.json';
 import { timetableCorrections } from './timetableCorrections';
+import { routeServiceKey } from './routeService';
+import { addLongWinSpecialServices } from './longWinSpecialServices';
 
 // Compact on-disk tuples keep every generated file below the GitHub size cap.
 export type NetworkStop = [id: string, zh: string, en: string, lat: number, lng: number, code: string, mode: string];
@@ -45,9 +47,24 @@ for (const correction of timetableCorrections) {
     pattern.w = services.flatMap(service => correction.windows.map(([start, end, headway]) => [service, start, end, headway, duration]));
   }
 }
+const calendars = new Map((calendar as (number | string)[][]).map(r => [Number(r[0]), r]));
+addLongWinSpecialServices(networkRoutes, networkPatterns, networkStops, id => calendars.get(id)?.[1] === '1111100');
+
+const serviceRouteIndices = new Map<string, number[]>();
+networkRoutes.forEach((route, index) => {
+  const key = routeServiceKey(route[1], route[2], route[5], route[0]);
+  const group = serviceRouteIndices.get(key);
+  if (group) group.push(index);
+  else serviceRouteIndices.set(key, [index]);
+});
+
+export function sameServiceRouteIndices(routeIndex: number) {
+  const route = networkRoutes[routeIndex];
+  return serviceRouteIndices.get(routeServiceKey(route[1], route[2], route[5], route[0])) ?? [routeIndex];
+}
+
 export const transportCoverage = manifest;
 
-const calendars = new Map((calendar as (number | string)[][]).map(r => [Number(r[0]), r]));
 const changes = new Map((exceptions as (number | string)[][]).map(r => [`${r[0]}:${r[1]}`, Number(r[2])]));
 const fareRows = new Map((fares as [number, number, [number, number[]][]][]).map(r => [`${r[0]}:${r[1]}`, r[2]]));
 const railFares = new Map((rail_fares as number[][]).map(r => [`${r[0]}:${r[1]}`, r[2] / 100]));

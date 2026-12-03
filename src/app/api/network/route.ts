@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { networkPatterns, networkRoutes, networkStops, networkStop, normalAdultFare, transportCoverage } from '../../../data/transportNetwork';
+import { networkPatterns, networkRoutes, networkStops, networkStop, normalAdultFare, sameServiceRouteIndices, transportCoverage } from '../../../data/transportNetwork';
 import { transitGeometry } from '../../../data/routeGeometry';
 import { enrichJourneyArrivals, enrichTerminalArrivals, notificationTargets } from '../../../data/multimodalLive';
 import type { Route } from '../../../engine/UpgradedScoringEngine';
@@ -7,10 +7,13 @@ import { getRateLimiter } from '../../../lib/cloudflare';
 import { normalizeTransitQuery } from '../../../data/networkPlaceSearch';
 import { operatorInfo, transportOperators } from '../../../data/transportOperators';
 import { hongKongServiceDate, nextPublishedDeparture, publishedDeparturesAround, publishedTimetableSlots, routeTimetable, upcomingPublishedDepartures } from '../../../data/networkTimetable';
-import { isResidentsService, searchTimetableRoutes, timetableRoutes } from '../../../data/timetableCatalog';
+import { isResidentsService, searchTimetableRouteGroups, searchTimetableRoutes, timetableRoutes } from '../../../data/timetableCatalog';
 import { residentsDirectoryMeta, residentsOperator, residentsRoute, residentsRoutes } from '../../../data/residentsServices';
 import { departureTimingType, departureType } from '../../../domain/departureType';
 import { scheduledBusRuns } from '../../../data/networkVehicles';
+
+import { isSpecialBusPattern } from '../../../data/routeService';
+import { longWinE32AScheduleSource } from '../../../data/longWinSpecialServices';
 
 export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
@@ -32,10 +35,16 @@ export async function GET(request: NextRequest) {
     const routeIndex = networkRoutes.findIndex(route => route[0] === p.get('route'));
     if (routeIndex < 0) return NextResponse.json({ error: 'Unknown route.' }, { status: 404 });
     const route = networkRoutes[routeIndex], locale = p.get('lang') === 'en' ? 'en' : 'zh';
+    const group = p.get('group') === '1' ? sameServiceRouteIndices(routeIndex) : [routeIndex];
     return NextResponse.json({ route: { id: route[0], operator: route[1], number: route[2], mode: route[5] },
-      patterns: networkPatterns.flatMap((pattern, index) => pattern.r !== routeIndex ? [] : [{ id: pattern.id, index, direction: pattern.d,
-        stops: pattern.s.map((stop, position) => ({ ...networkStop(stop, locale), boarding: pattern.p[position] === 0,
-          ...normalAdultFare(routeIndex, stop, pattern.s.at(-1)!) })) }]) }, { headers: { 'Cache-Control': 'public, max-age=3600' } });
+      patterns: group.flatMap(routeIndex => networkPatterns.flatMap((pattern, index) => {
+        if (pattern.r !== routeIndex) return [];
+        const id = networkRoutes[routeIndex][0];
+        return [{ id: pattern.id, routeId: id, index, direction: pattern.d, special: isSpecialBusPattern(route[1], id, pattern.id),
+          stops: pattern.s.map((stop, position) => ({ ...networkStop(stop, locale),
+            boarding: pattern.p[position] === 0 && position < pattern.s.length - 1,
+            ...normalAdultFare(routeIndex, stop, pattern.s.at(-1)!) })) }];
+      })) }, { headers: { 'Cache-Control': 'public, max-age=3600' } });
   }
   if (resource === 'route-shape') {
     const index = networkPatterns.findIndex(pattern => pattern.id === p.get('pattern'));
@@ -78,9 +87,13 @@ export async function GET(request: NextRequest) {
     try {
       const position = p.get('position');
       const data = routeTimetable(p.get('route') ?? '', p.get('date') ?? hongKongServiceDate(), p.get('pattern') ?? undefined,
-        p.get('stop') ?? undefined, position === null ? undefined : position.trim() ? Number(position) : NaN);
+        p.get('stop') ?? undefined, position === null ? undefined : position.trim() ? Number(position) : NaN, p.get('group') === '1');
+      const variant = data.variants.find(item => item.id === data.selectedPattern);
+      const operatorSchedule = data.route[1] === 'LWB' && data.route[2] === 'E32A'
+        ? longWinE32AScheduleSource(variant?.origin[0] === '10347') : undefined;
       return NextResponse.json({ ...data, slots: publishedTimetableSlots(data.entries), company: operatorInfo(data.route[1]), residentDocument: residentsRoutes.find(route => route.number === data.route[2]), meta: { timezone: 'Asia/Hong_Kong',
-        importedOn: transportCoverage.importedOn, source: transportCoverage.sources['td-gtfs-en.zip'],
+        importedOn: transportCoverage.importedOn,
+        source: transportCoverage.sources['td-gtfs-en.zip'], operatorSchedule,
         frequencyEndExclusive: true, allPublishedWindows: true } }, { headers: { 'Cache-Control': 'public, max-age=3600' } });
     } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Invalid timetable lookup.' }, { status: 400 }); }
   }
@@ -89,7 +102,10 @@ export async function GET(request: NextRequest) {
   const limit = Math.min(500, Math.max(1, Number(p.get('limit')) || 50));
   if (query.length > 120) return NextResponse.json({ error: 'Query is too long.' }, { status: 400 });
   if (resource === 'routes') {
-    const data = searchTimetableRoutes(query, operator, mode);
+    const grouped = p.get('group') === '1';
+    const exact = p.get('exact') === '1';
+    const data = (grouped ? searchTimetableRouteGroups : searchTimetableRoutes)(query, operator, mode)
+      .filter(route => !exact || (route.number.toLowerCase() === query && route.operator !== 'RESIDENTS'));
     const offset = Math.max(0, Math.floor(Number(p.get('offset')) || 0));
     return NextResponse.json({ data: data.slice(offset, offset + limit).map(r => ({ ...r,
       company: r.operator === 'RESIDENTS' ? residentsOperator : operatorInfo(r.operator) })), total: data.length, hasMore: offset + limit < data.length }, { headers: { 'Cache-Control': 'public, max-age=3600' } });
@@ -97,7 +113,7 @@ export async function GET(request: NextRequest) {
   if (resource === 'stops') {
     const needle = normalizeTransitQuery(query);
     const data = networkStops.map((s, index) => ({ s, index })).filter(({ s }) =>
-      (!query || [s[0], s[1], s[2]].some(text => normalizeTransitQuery(text).includes(needle))) && (!mode || s[6] === mode));
+      (!query || s[0].toLowerCase() === query || [s[1], s[2]].some(text => normalizeTransitQuery(text).includes(needle))) && (!mode || s[6] === mode));
     const isRail = (s: typeof networkStops[number]) => s[6] === 'SUBWAY' || s[6] === 'LIGHT_RAIL';
     data.sort((a, b) => Number(isRail(b.s)) - Number(isRail(a.s)) || a.s[2].length - b.s[2].length);
     return NextResponse.json({ data: data.slice(0, limit).map(({ s }) => ({ id: s[0], nameTc: s[1], nameEn: s[2],

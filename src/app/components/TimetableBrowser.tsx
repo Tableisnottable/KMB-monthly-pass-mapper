@@ -22,8 +22,8 @@ import {
 } from './timetableUi';
 
 interface Company { id: string; nameEn: string; nameTc: string; urls: string[]; routeCount: number; timetablePatterns: number; scheduleRecords: number; liveArrivals: boolean; officialDocuments?: boolean }
-interface RouteResult { id: string; operator: string; number: string; nameTc: string; nameEn: string; mode: string }
-type Timetable = ReturnType<typeof routeTimetable> & { slots: ReturnType<typeof publishedTimetableSlots>; company?: Company; residentDocument?: typeof residentsRoutes[number]; meta: { importedOn: string; source: string } };
+interface RouteResult { id: string; operator: string; number: string; nameTc: string; nameEn: string; mode: string; routeIds?: string[] }
+type Timetable = ReturnType<typeof routeTimetable> & { slots: ReturnType<typeof publishedTimetableSlots>; company?: Company; residentDocument?: typeof residentsRoutes[number]; meta: { importedOn: string; source: string; operatorSchedule?: string } };
 type ResidentsData = { resident: typeof residentsRoutes[number]; meta: typeof residentsDirectoryMeta };
 
 const MODE_FILTERS = [
@@ -134,7 +134,7 @@ export function TimetableBrowser({
     setRouteLoading(true);
     setRouteError('');
     const timer = window.setTimeout(() => {
-      const params = new URLSearchParams({ resource: 'routes', operator: company, q: query, limit: '100', offset: String(offset) });
+      const params = new URLSearchParams({ resource: 'routes', group: '1', operator: company, q: query, limit: '100', offset: String(offset) });
       if (mode) params.set('mode', mode);
       fetch('/api/network?' + params, { signal: controller.signal }).then(async response => {
         if (!response.ok) throw new Error();
@@ -156,7 +156,7 @@ export function TimetableBrowser({
     const controller = new AbortController();
     setLoading(true);
     setError('');
-    const params = new URLSearchParams({ resource: routeId.startsWith('residents:') ? 'residents' : 'timetable', route: routeId, date });
+    const params = new URLSearchParams({ resource: routeId.startsWith('residents:') ? 'residents' : 'timetable', route: routeId, date, group: '1' });
     if (pattern) params.set('pattern', pattern);
     if (stop) params.set('stop', stop);
     if (position) params.set('position', position);
@@ -209,7 +209,7 @@ export function TimetableBrowser({
     setQuery(number);
     setOffset(0);
     try {
-      const response = await fetch('/api/network?' + new URLSearchParams({ resource: 'routes', q: number, limit: '20' }));
+      const response = await fetch('/api/network?' + new URLSearchParams({ resource: 'routes', group: '1', q: number, limit: '20' }));
       if (!response.ok) return;
       const payload = await response.json() as { data: RouteResult[] };
       const exact = payload.data.find(item => item.number.toUpperCase() === number.toUpperCase()) ?? payload.data[0];
@@ -217,6 +217,15 @@ export function TimetableBrowser({
     } catch {
       // Fallback leaves query populated so the route list displays results.
     }
+  }
+
+  function selectVariant(id: string) {
+    const variant = timetable?.variants.find(item => item.id === id);
+    if (!variant) return;
+    setRouteId(variant.routeId);
+    setPattern(variant.id);
+    setStop('');
+    setPosition('');
   }
 
   const selectedVariant = timetable?.variants.find(variant => variant.id === timetable.selectedPattern);
@@ -241,6 +250,9 @@ export function TimetableBrowser({
     if (!isToday || !upcomingOnly) return timetable.slots;
     return timetable.slots.filter(slot => Date.parse(slot.time) >= nowMs);
   }, [timetable, isToday, upcomingOnly, nowMs]);
+
+  const fixedCount = visibleSlots.filter(slot => slot.comparisonBasis === 'FIXED').length;
+  const estimateCount = visibleSlots.length - fixedCount;
 
   const hourGroups = useMemo(() => {
     if (!timetable) return [];
@@ -307,10 +319,10 @@ export function TimetableBrowser({
         <p className="timetable-count">{total.toLocaleString()} {copy(locale, '條符合路線', 'matching routes')}{routeLoading ? ' · ' + copy(locale, '更新中…', 'Updating…') : ''}</p>
         <p className="timetable-note">{copy(locale, '按路線號碼排序：1、2、2A…10…A10、A11…NR2、NR10', 'Route number order: 1, 2, 2A…10…A10, A11…NR2, NR10')}</p>
         {routeError && <p role="alert">{routeError}</p>}
-        <div className="timetable-route-list" aria-busy={routeLoading}>{routes.map(route => <button type="button" key={route.id} aria-pressed={route.id === routeId}
+        <div className="timetable-route-list" aria-busy={routeLoading}>{routes.map(route => <button type="button" key={route.id} aria-pressed={route.routeIds?.includes(routeId) ?? route.id === routeId}
           onClick={() => selectRoute(route)}>
           <span className="route-badge route-stop-plate" style={routeBadgeStyle(route.operator, route.number)}><span className="route-badge-icon"><PlannerIcon name={modeIcon(route.mode)} size={18} /></span><strong>{route.number || route.operator}</strong></span>
-          <span>{locale === 'en' ? route.nameEn : route.nameTc}<small>{name(companies.find(item => item.id === route.operator) ?? { nameEn: route.operator, nameTc: route.operator })}{route.operator === 'RESIDENTS' && <span className="timetable-pdf-tag">PDF</span>}</small></span>
+          <span>{locale === 'en' ? route.nameEn : route.nameTc}<small>{name(companies.find(item => item.id === route.operator) ?? { nameEn: route.operator, nameTc: route.operator })}{(route.routeIds?.length ?? 0) > 1 && ' · ' + copy(locale, '多個服務方向', 'Service variants')}{route.operator === 'RESIDENTS' && <span className="timetable-pdf-tag">PDF</span>}</small></span>
         </button>)}</div>
         {routeLoading && <p role="status" className="timetable-note">{copy(locale, '正在載入路線…', 'Loading routes…')}</p>}
         {!routeLoading && routes.length < total && <button className="all-results-button" type="button" onClick={() => setOffset(routes.length)}>{copy(locale, '載入更多路線', 'Load more routes')}</button>}
@@ -364,15 +376,16 @@ export function TimetableBrowser({
           <div className="timetable-variant-row">
             <label>{copy(locale, '方向／服務變體', 'Direction / service variant')}
               <select aria-label={copy(locale, '方向／服務變體', 'Direction / service variant')} value={timetable.selectedPattern}
-                onChange={event => { setPattern(event.target.value); setStop(''); setPosition(''); }}>
-                {timetable.variants.map((variant, index) => <option key={variant.id} value={variant.id}>
-                  {stopName(variant.origin)} → {stopName(variant.destination)} · {index + 1}
+                onChange={event => selectVariant(event.target.value)}>
+                {timetable.variants.map(variant => <option key={variant.id} value={variant.id}>
+                  {stopName(variant.origin)} → {stopName(variant.destination)}
+                  {variant.special ? copy(locale, ' · 特別班次', ' · Special service') : ''}
                   {variant.activeOnDate === false ? copy(locale, '（當日無班次）', ' (No service on date)') : ''}
                 </option>)}
               </select>
             </label>
             {reverseVariant && <button type="button" className="timetable-reverse-button"
-              onClick={() => { setPattern(reverseVariant.id); setStop(''); setPosition(''); }}>
+              onClick={() => selectVariant(reverseVariant.id)}>
               ⇄ {copy(locale, '調轉方向', 'Reverse')}
             </button>}
           </div>
@@ -407,11 +420,15 @@ export function TimetableBrowser({
                     </div>
                   </> : <div>
                     <small>{copy(locale, '今日時間表狀態', 'Today’s schedule status')}</small>
-                    <strong>{copy(locale, '所選服務日班次已全部開出', 'All scheduled trips for this service day have departed')}</strong>
+                    <strong>{copy(locale, '今日時間表已無餘下班次', 'No remaining times in today’s timetable')}</strong>
                   </div>}
                 </div>}
                 <div className="timetable-toolbar">
-                  <span className="timetable-slot-count">{visibleSlots.length.toLocaleString()}{isToday && upcomingOnly ? ` / ${timetable.slots.length.toLocaleString()}` : ''} {copy(locale, '班', 'trips')}</span>
+                  <span className="timetable-slot-count">
+                    {fixedCount > 0 && copy(locale, `${fixedCount} 個公布時間`, `${fixedCount} published times`)}
+                    {fixedCount > 0 && estimateCount > 0 && ' · '}
+                    {estimateCount > 0 && copy(locale, `${estimateCount} 個推算時間`, `${estimateCount} estimated times`)}
+                  </span>
                   <div className="timetable-toolbar-actions">
                     {isToday && <button type="button" aria-pressed={upcomingOnly} onClick={() => setUpcomingOnly(value => !value)}>
                       {copy(locale, '只看未開出', 'Upcoming only')}
@@ -427,7 +444,7 @@ export function TimetableBrowser({
                     <span><i className="legend-fixed" /> {copy(locale, '實框：原定固定班次', 'Solid: scheduled departure')}</span>
                     <span><i className="legend-estimate" /> {copy(locale, '虛線：按班距／站間推算', 'Dashed: headway / interpolated estimate')}</span>
                   </p>
-                  {hourGroups.length === 0 ? <p role="status" className="timetable-note">{copy(locale, '今日餘下時間已無已公布班次。', 'No remaining published trips for today.')}</p>
+                  {hourGroups.length === 0 ? <p role="status" className="timetable-note">{copy(locale, '今日時間表已無餘下班次。', 'No remaining times in today’s timetable.')}</p>
                     : <div className="timetable-hour-grid">{hourGroups.map(group => <div key={group.key} className="timetable-hour-row">
                       <div className="timetable-hour-label">
                         <strong>{group.hourLabel}</strong>
@@ -470,6 +487,7 @@ export function TimetableBrowser({
                   </tr>)}</tbody></table>
                 </details>
               </>}
+          {timetable.meta.operatorSchedule && <p className="timetable-note"><a href={timetable.meta.operatorSchedule} target="_blank" rel="noreferrer">{copy(locale, '龍運官方時間表 ↗', 'Official Long Win timetable ↗')}</a></p>}
           <p className="timetable-note">{copy(locale, '運輸署時間表匯入日期：', 'TD timetable imported: ')}{timetable.meta.importedOn} · <a href={timetable.meta.source} target="_blank" rel="noreferrer">{copy(locale, '政府原始資料 ↗', 'Government source ↗')}</a></p>
         </>}
       </section>

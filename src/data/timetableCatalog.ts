@@ -1,6 +1,7 @@
 import { networkRoutes } from './transportNetwork';
 import { residentsRoutes } from './residentsServices';
 import { compareRouteResults } from './routeOrder';
+import { isSpecialBusPattern, routeServiceKey } from './routeService';
 
 // Preserve GTFS schedules and company metadata when a directory entry overlaps.
 const scheduledNumbers = new Set(networkRoutes.map(route => route[2].toUpperCase()));
@@ -14,6 +15,28 @@ export const timetableRoutes = [
 export function isResidentsService(route: { number: string }) { return /^(NR|HR|KR)\d/i.test(route.number); }
 export function searchTimetableRoutes(query = '', operator: string | null = null, mode: string | null = null) {
   const needle = query.trim().toLowerCase();
-  return timetableRoutes.filter(r => (!operator || (operator === 'RESIDENTS' ? isResidentsService(r) : r.operator === operator))
+  const matches = timetableRoutes.filter(r => (!operator || (operator === 'RESIDENTS' ? isResidentsService(r) : r.operator === operator))
     && (!mode || r.mode === mode) && (!needle || [r.number, r.nameTc, r.nameEn].join(' ').toLowerCase().includes(needle)));
+  return matches.sort((a, b) => Number(b.number.toLowerCase() === needle) - Number(a.number.toLowerCase() === needle));
+}
+
+const routeGroups = new Map<string, typeof timetableRoutes>();
+for (const route of timetableRoutes) {
+  const key = routeServiceKey(route.operator, route.number, route.mode, route.id);
+  const group = routeGroups.get(key);
+  if (group) group.push(route);
+  else routeGroups.set(key, [route]);
+}
+
+export function searchTimetableRouteGroups(query = '', operator: string | null = null, mode: string | null = null) {
+  const groups = new Map<string, typeof timetableRoutes[number]>();
+  for (const match of searchTimetableRoutes(query, operator, mode)) {
+    const key = routeServiceKey(match.operator, match.number, match.mode, match.id);
+    if (!groups.has(key)) groups.set(key, match);
+  }
+  return Array.from(groups.values(), match => {
+    const variants = routeGroups.get(routeServiceKey(match.operator, match.number, match.mode, match.id))!;
+    const primary = variants.find(route => !isSpecialBusPattern(route.operator, route.id, '')) ?? variants[0];
+    return { ...primary, routeIds: variants.map(route => route.id) };
+  });
 }

@@ -14,6 +14,8 @@ import { JointArrivalBoard } from './JointArrivalBoard';
 import { groupStationDepartures } from './jointArrivals';
 import { useAutoRefresh } from './useAutoRefresh';
 import { RefreshStatus } from './RefreshStatus';
+import { LegArrivalBoard } from './LegArrivalBoard';
+import { routePatternLabel, routeStopLeg, type RoutePattern, type RouteRow } from './routeLookup';
 
 interface Stop { id: string; nameTc: string; nameEn: string; mode: string }
 interface Departure extends Pick<LiveDeparture, 'scheduleMatch' | 'addedReason' | 'changedReason' | 'departureType' | 'timingType' | 'timetableTime' | 'deviationMinutes' | 'comparisonBasis' | 'timetableEstimate' | 'projectedArrival'> { id: string; operator: string; networkOperator?: string; number: string; mode: string; destination: string;
@@ -24,6 +26,8 @@ interface Departure extends Pick<LiveDeparture, 'scheduleMatch' | 'addedReason' 
 export function LiveTransitSearch({ locale = 'zh' }: { locale?: PlannerLocale }) {
   const [query, setQuery] = useState('');
   const [stops, setStops] = useState<Stop[]>([]);
+  const [routes, setRoutes] = useState<RouteRow[]>([]);
+  const [route, setRoute] = useState<RouteRow | null>(null);
   const [selected, setSelected] = useState<Stop | null>(null);
   const [departures, setDepartures] = useState<Departure[]>([]);
   const [loading, setLoading] = useState(false);
@@ -35,13 +39,23 @@ export function LiveTransitSearch({ locale = 'zh' }: { locale?: PlannerLocale })
     active.current?.abort();
     const controller = new AbortController(); active.current = controller;
     setLoading(true); setSelected(null); setDepartures([]); setMessage('');
+    setRoute(null); setRoutes([]); setStops([]);
+    const term = query.trim();
     try {
-      const response = await fetch('/api/network?resource=stops&limit=12&q=' + encodeURIComponent(query), { signal: controller.signal });
+      if (/^[a-z]*\d+[a-z]*$/i.test(term)) {
+        const params = new URLSearchParams({ resource: 'routes', exact: '1', group: '1', limit: '100', q: term });
+        const response = await fetch('/api/network?' + params, { signal: controller.signal });
+        if (!response.ok) throw new Error();
+        const payload = await response.json() as { data: RouteRow[] };
+        if (active.current !== controller || controller.signal.aborted) return;
+        if (payload.data.length) { setRoutes(payload.data); return; }
+      }
+      const response = await fetch('/api/network?resource=stops&limit=12&q=' + encodeURIComponent(term), { signal: controller.signal });
       if (!response.ok) throw new Error();
       const payload = await response.json();
       if (active.current !== controller) return;
       setStops(payload.data);
-      if (!payload.data.length) setMessage(copy(locale, '找不到車站，請試另一個名稱。', 'No stops found. Try another name.'));
+      if (!payload.data.length) setMessage(copy(locale, '找不到路線或車站。', 'No matching routes or stops.'));
     } catch { if (!controller.signal.aborted) setMessage(copy(locale, '搜尋失敗，請再試一次。', 'Search failed. Please try again.')); }
     finally { if (active.current === controller) setLoading(false); }
   }
@@ -56,13 +70,17 @@ export function LiveTransitSearch({ locale = 'zh' }: { locale?: PlannerLocale })
     if (!signal.aborted) { setDepartures(payload.data); setMessage(payload.data.length ? '' : copy(locale, '時間表內暫無即將開出的班次。', 'No upcoming departures in the published timetable.')); }
   });
   return <div className="station-lookup">
-    <p>{copy(locale, '搜尋所有交通網絡的車站、鐵路站或碼頭。', 'Search stops, stations and piers across all supported networks.')}</p>
     <form className="station-search" onSubmit={event => { event.preventDefault(); void search(); }}>
-      <input aria-label={copy(locale, '車站名稱', 'Stop or station name')} value={query} placeholder={copy(locale, '例如：屯門、中環、梅窩', 'Try Tuen Mun, Central or Mui Wo')}
+      <input aria-label={copy(locale, '路線號碼或車站', 'Route number or stop')} value={query} placeholder={copy(locale, '例如 38、中環、梅窩', 'Try 38, Central or Mui Wo')}
         onChange={event => setQuery(event.target.value)} />
-      <button type="submit" disabled={loading || query.trim().length < 2}>{copy(locale, '搜尋', 'Search')}</button>
+      <button type="submit" disabled={loading || !query.trim()}>{copy(locale, '搜尋', 'Search')}</button>
     </form>
-    {!selected ? <div className="station-matches">{stops.map(stop => <button type="button" key={stop.id} onClick={() => void choose(stop)}>
+    {route ? <RouteArrivals key={route.id + ':' + locale} route={route} locale={locale} onBack={() => setRoute(null)} />
+      : !selected ? <div className="station-matches">{routes.map(row => <button type="button" key={row.id} onClick={() => setRoute(row)}>
+        <strong className="route-badge" style={routeBadgeStyle(row.operator, row.number)}>{row.number}</strong>
+        <span>{locale === 'en' ? row.nameEn : row.nameTc}<small>{operatorName(row.operator, locale)}</small></span>
+        <PlannerIcon name="chevron" size={14} />
+      </button>)}{stops.map(stop => <button type="button" key={stop.id} onClick={() => void choose(stop)}>
       <PlannerIcon name={modeIcon(stop.mode)} size={19} /><span>{locale === 'en' ? stop.nameEn : stop.nameTc}<small>{locale === 'en' ? stop.nameTc : stop.nameEn}</small></span><PlannerIcon name="chevron" size={14} />
     </button>)}</div> : <>
       <button type="button" className="all-results-button" onClick={() => { active.current?.abort(); setLoading(false); setSelected(null); setMessage(''); }}>{copy(locale, '← 所有站點', '← All stops')}</button>
@@ -91,4 +109,48 @@ export function LiveTransitSearch({ locale = 'zh' }: { locale?: PlannerLocale })
     {message && <p role="status">{message}</p>}
     <p className="station-data-note"><a href={'/timetables?lang=' + locale}>{copy(locale, '時間表', 'Timetables')}</a> · <a href="/coverage">{copy(locale, '資料來源', 'Coverage')}</a></p>
   </div>;
+}
+
+function RouteArrivals({ route, locale, onBack }: { route: RouteRow; locale: PlannerLocale; onBack: () => void }) {
+  const [patterns, setPatterns] = useState<RoutePattern[]>([]);
+  const [patternId, setPatternId] = useState('');
+  const [stopIndex, setStopIndex] = useState(-1);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams({ resource: 'route-map', group: '1', route: route.id, lang: locale });
+    fetch('/api/network?' + params, { signal: controller.signal }).then(async response => {
+      if (!response.ok) throw new Error();
+      const payload = await response.json() as { patterns: RoutePattern[] };
+      if (controller.signal.aborted) return;
+      setPatterns(payload.patterns);
+      setPatternId(payload.patterns[0]?.id ?? '');
+      setStatus(payload.patterns.length ? 'ready' : 'error');
+    }).catch(() => { if (!controller.signal.aborted) setStatus('error'); });
+    return () => controller.abort();
+  }, [route.id, locale]);
+
+  const pattern = patterns.find(item => item.id === patternId);
+  const stop = pattern?.stops[stopIndex];
+  return <>
+    <button type="button" className="all-results-button" onClick={onBack}>{copy(locale, '← 路線結果', '← Routes')}</button>
+    <h3><span className="route-badge" style={routeBadgeStyle(route.operator, route.number)}>{route.number}</span> {operatorName(route.operator, locale)}</h3>
+    {status === 'loading' && <p role="status">{copy(locale, '正在載入…', 'Loading…')}</p>}
+    {status === 'error' && <p role="status">{copy(locale, '此路線暫無站序資料。', 'Stop details are unavailable for this route.')}</p>}
+    {pattern && <div className="station-route-selectors">
+      <label className="route-direction"><span>{copy(locale, '方向', 'Direction')}</span>
+        <select value={patternId} onChange={event => { setPatternId(event.target.value); setStopIndex(-1); }}>
+          {patterns.map(item => <option key={item.id} value={item.id}>{routePatternLabel(item, locale)}</option>)}
+        </select>
+      </label>
+      <label className="route-direction"><span>{copy(locale, '車站', 'Stop')}</span>
+        <select value={stopIndex} onChange={event => setStopIndex(Number(event.target.value))}>
+          <option value={-1} disabled>{copy(locale, '選擇車站', 'Choose a stop')}</option>
+          {pattern.stops.map((item, index) => <option key={index} value={index}>{index + 1}. {item.name}</option>)}
+        </select>
+      </label>
+    </div>}
+    {pattern && stop && <LegArrivalBoard key={pattern.id + ':' + stopIndex} leg={routeStopLeg(route, pattern, stopIndex)}
+      locale={locale} laterConnection={false} routeStop={stop.boarding ? 'departure' : 'arrival'} />}
+  </>;
 }

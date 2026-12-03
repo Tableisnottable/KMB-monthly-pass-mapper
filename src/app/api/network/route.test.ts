@@ -38,6 +38,50 @@ describe('All-network catalogue', () => {
     expect(ones.length).toBeGreaterThan(1);
     expect(new Set(ones.map((r: { id: string }) => r.id)).size).toBe(ones.length);
   });
+  it('finds exact route numbers before searching station names or exact stop codes', async () => {
+    const { data } = await (await lookup('resource=routes&group=1&exact=1&q=38')).json();
+    expect(data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ number: '38', operator: 'KMB' }),
+      expect.objectContaining({ number: '38', operator: 'CTB' }),
+    ]));
+    expect(data.every((row: { number: string }) => row.number === '38')).toBe(true);
+    const stops = await (await lookup('resource=stops&q=9511')).json();
+    expect(stops.data).toEqual([expect.objectContaining({ id: '9511' })]);
+  });
+
+  it('groups the three KMB 968 records and lets each direction keep its own timetable', async () => {
+    const catalog = await (await lookup('resource=routes&group=1&exact=1&operator=KMB&q=968')).json();
+    expect(catalog.data).toEqual([expect.objectContaining({ id: '1415',
+      routeIds: expect.arrayContaining(['1415', '8393', '1000715']) })]);
+    const map = await (await lookup('resource=route-map&group=1&route=1415')).json();
+    expect(map.patterns).toHaveLength(4);
+    const park = await (await lookup('resource=timetable&group=1&route=1415&pattern=td:1344&date=2026-12-03')).json();
+    expect(park.route[0]).toBe('8393');
+    expect(park.variants.find((variant: { id: string }) => variant.id === 'td:1344')).toMatchObject({ special: true, routeId: '8393' });
+    expect(park.slots[0]).toMatchObject({ time: '2026-12-02T22:50:00.000Z', comparisonBasis: 'FIXED' });
+  });
+
+  it('includes both Long Win E32A specials with verified stops and fixed weekday departures', async () => {
+    const base = await (await lookup('resource=timetable&group=1&route=8431&date=2026-12-03')).json();
+    expect(base.variants).toHaveLength(4);
+    for (const [pattern, stop, departures] of [
+      ['lwb:E32A:I:2', '9612', ['22:30', '23:30']],
+      ['lwb:E32A:O:4', '9610', ['09:30', '10:00']],
+    ] as const) {
+      const read = async (date: string, extra = '') =>
+        (await lookup(`resource=timetable&route=8431&pattern=${pattern}&date=${date}${extra}`)).json();
+      const data = await read('2026-12-03');
+      const variant = data.variants.find((row: { id: string }) => row.id === pattern);
+      expect(variant.special).toBe(true);
+      expect(variant.stops).toContainEqual(expect.objectContaining({ id: stop }));
+      expect(data.slots.map((slot: { time: string }) => slot.time.slice(11, 16))).toEqual(departures);
+      expect(data.slots.every((slot: { comparisonBasis: string }) => slot.comparisonBasis === 'FIXED')).toBe(true);
+      const downstream = await read('2026-12-03', '&stop=' + stop);
+      expect(downstream.slots[0].comparisonBasis).toBe('INTERPOLATED');
+      expect((await read('2026-12-06')).slots).toEqual([]);
+    }
+  });
+
   it('finds ferry piers with a mode filter', async () => {
     const { data } = await (await lookup('resource=stops&mode=FERRY&q=Mui%20Wo')).json();
     expect(data.length).toBeGreaterThan(0);

@@ -1,5 +1,6 @@
-import { getCitybusEta, getKmbStopEta, getKmbStops, type TransitStopRecord } from './hkTransitApi';
+import { getCitybusEta, getKmbStopEta, getKmbStops, getKmbRouteStops, type TransitStopRecord } from './hkTransitApi';
 import { getStaticCitybusRouteStops, getStaticCitybusStops } from './citybusStopsStatic';
+import { longWinSpecialService } from './longWinSpecialServices';
 import { getStaticKmbRouteStops } from './kmbRouteStopsStatic';
 import { networkPatterns, networkRoutes, networkStops, networkStop, type NetworkPattern, type NetworkRoute } from './transportNetwork';
 import { haversineKm } from '../engine/journeyHelpers';
@@ -205,6 +206,21 @@ function matchBusStops(leg: Segment, stops: TransitStopRecord[], citybus: boolea
   return match;
 }
 
+async function resolveBusStop(leg: Segment, stops: TransitStopRecord[], citybus: boolean) {
+  const pattern = networkPatterns[leg.networkPattern!];
+  const special = citybus ? undefined : longWinSpecialService(pattern.id);
+  if (!special) return matchBusStops(leg, stops, citybus);
+  const sequence = (await getKmbRouteStops('E32A', special.bound, special.serviceType))
+    .slice().sort((a, b) => Number(a.seq) - Number(b.seq));
+  if (sequence.length !== pattern.s.length || sequence[special.seq - 1]?.stop !== special.providerStop) return undefined;
+  const position = leg.boardingIndex ?? 0;
+  const row = sequence[position];
+  const stop = stops.find(item => item.stop === row?.stop);
+  const origin = networkStops[pattern.s[position]];
+  if (!row || !stop || !origin || haversineKm(stop.lat, stop.long, origin[3], origin[4]) > 0.15) return undefined;
+  return { stop: row.stop, seq: Number(row.seq), dir: special.direction };
+}
+
 export async function notificationTargets(leg: Segment): Promise<NotificationTarget[]> {
   if (leg.networkPattern === undefined || !leg.routeNumber || !leg.originStop || !leg.destinationStop) return [];
   const pattern = networkPatterns[leg.networkPattern], boarding = leg.boardingIndex ?? 0, origin = networkStops[pattern.s[boarding]];
@@ -219,10 +235,11 @@ export async function notificationTargets(leg: Segment): Promise<NotificationTar
   if (!['KMB', 'LWB', 'CTB'].includes(leg.operator)) return [];
   const companies = (leg.networkOperator ?? leg.operator).split('+');
   const kmb = companies.some(id => id !== 'CTB') ? await getKmbStops() : [];
-  return companies.flatMap(company => {
-    const citybus = company === 'CTB', match = matchBusStops(leg, citybus ? getStaticCitybusStops() : kmb, citybus);
+  const targets = await Promise.all(companies.map(async company => {
+    const citybus = company === 'CTB', match = await resolveBusStop(leg, citybus ? getStaticCitybusStops() : kmb, citybus);
     return match ? [{ provider: citybus ? 'CTB' as const : 'KMB' as const, route: leg.routeNumber!, stop: match.stop, direction: match.dir, seq: match.seq }] : [];
-  });
+  }));
+  return targets.flat();
 }
 
 export async function enrichJourneyArrivals(routes: Route[], now = new Date(), scope: ArrivalScope = 'journey'): Promise<void> {
@@ -265,7 +282,7 @@ export async function enrichJourneyArrivals(routes: Route[], now = new Date(), s
         const operators = leg.networkOperator?.includes('+') ? leg.networkOperator.split('+') : [leg.operator];
         const results = await Promise.allSettled(operators.map(async operator => {
           const citybus = operator === 'CTB';
-          const match = matchBusStops(leg, citybus ? citybusStops : kmbStops, citybus);
+          const match = await resolveBusStop(leg, citybus ? citybusStops : kmbStops, citybus);
           if (!match) return [];
           const rows = citybus ? await getCitybusEta(match.stop, leg.routeNumber!) : await getKmbStopEta(match.stop);
           const remark = (r: typeof rows[number]) => [r.rmk_tc, r.rmk_en, 'remarks_tc' in r ? r.remarks_tc : '', 'remarks_en' in r ? r.remarks_en : ''].filter(Boolean).join(' · ');

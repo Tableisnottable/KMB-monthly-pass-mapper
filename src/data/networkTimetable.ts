@@ -1,5 +1,7 @@
-import { hongKongClock, networkPatterns, networkRoutes, networkStops, serviceCalendarStatus, stopOffset, stopRunMinutes, type NetworkPattern } from './transportNetwork';
+import { hongKongClock, networkPatterns, networkRoutes, networkStops, sameServiceRouteIndices, serviceCalendarStatus, stopOffset, stopRunMinutes, type NetworkPattern } from './transportNetwork';
 import { departureTimingType, departureType, providerMarksAdditional, providerMarksScheduled, type DepartureTimingType, type DepartureType, type TimetableComparison } from '../domain/departureType';
+
+import { isSpecialBusPattern } from './routeService';
 
 export type ScheduleMatch = 'MATCHED' | 'ADDED' | 'UNVERIFIED';
 export type AddedReason = 'PROVIDER' | 'NOT_IN_TIMETABLE';
@@ -120,8 +122,10 @@ export function publishedTimetableSlots(entries: TimetableEntry[], start = -Infi
     const last = step > 0 ? Math.min(end, Date.parse(entry.end) - 1) : Math.min(end, first);
     let time = step > 0 ? first + Math.max(0, Math.ceil((start - first) / step)) * step : first;
     for (; time <= last; time += step) {
-      if (time >= start) times.set(time, { time: new Date(time).toISOString(),
-        comparisonBasis: entry.estimatedStopTime ? 'INTERPOLATED' : step > 0 ? 'FREQUENCY' : 'FIXED' });
+      const comparisonBasis = entry.estimatedStopTime ? 'INTERPOLATED' : step > 0 ? 'FREQUENCY' : 'FIXED';
+      if (time >= start && times.get(time)?.comparisonBasis !== 'FIXED') {
+        times.set(time, { time: new Date(time).toISOString(), comparisonBasis });
+      }
       if (step <= 0) break;
     }
   }
@@ -288,29 +292,32 @@ export function classifyDepartureTypes(patternIndex: number, boarding: number, d
   return classified;
 }
 
-export function routeTimetable(routeId: string, serviceDate: string, patternId?: string, stopId?: string, position?: number) {
+export function routeTimetable(routeId: string, serviceDate: string, patternId?: string, stopId?: string, position?: number, grouped = false) {
   const day = parseServiceDate(serviceDate);
   const routeIndex = networkRoutes.findIndex(route => route[0] === routeId);
   if (routeIndex < 0) throw new Error('Unknown route.');
-  const variants = (routePatterns.get(routeIndex) ?? []).map(index => {
+  const routeIndices = grouped ? sameServiceRouteIndices(routeIndex) : [routeIndex];
+  const variants = routeIndices.flatMap(index => routePatterns.get(index) ?? []).map(index => {
     const pattern = networkPatterns[index];
     const activeWindows = pattern.w.filter(window => serviceCalendarStatus(window[0], day).active);
     const sampleWindow = activeWindows[0] ?? pattern.w[0];
     const duration = sampleWindow?.[4] ?? pattern.t.at(-1) ?? 0;
-    return { id: pattern.id, direction: pattern.d, origin: networkStops[pattern.s[0]],
+    const route = networkRoutes[pattern.r];
+    return { id: pattern.id, routeId: route[0], direction: pattern.d,
+      special: isSpecialBusPattern(route[1], route[0], pattern.id), origin: networkStops[pattern.s[0]],
       destination: networkStops[pattern.s[pattern.s.length - 1]],
       activeOnDate: activeWindows.length > 0, entryCount: activeWindows.length,
       stops: pattern.s.map((stop, position) => ({ id: networkStops[stop][0], nameTc: networkStops[stop][1], nameEn: networkStops[stop][2], position,
         offsetMinutes: Math.round(stopOffset(pattern, position, duration, sampleWindow?.[5])),
         canBoard: pattern.p[position] === 0 && position < pattern.s.length - 1 })) };
   });
-  const selected = patternId ? variants.find(variant => variant.id === patternId) : variants[0];
+  const selected = patternId ? variants.find(variant => variant.id === patternId) : variants.find(variant => variant.routeId === routeId);
   if (!selected) throw new Error('Unknown route direction or variant.');
   const index = networkPatterns.findIndex(pattern => pattern.id === selected.id), pattern = networkPatterns[index];
   const boarding = position ?? (stopId ? selected.stops.findIndex(stop => stop.id === stopId) : 0);
   if (!Number.isInteger(boarding) || !selected.stops[boarding] || (stopId && selected.stops[boarding].id !== stopId)) throw new Error('Choose a stop on this variant.');
   const entries = patternTimetable(index, serviceDate, boarding, true);
-  return { route: networkRoutes[routeIndex], serviceDate, variants, selectedPattern: selected.id, boardingIndex: boarding,
+  return { route: networkRoutes[pattern.r], serviceDate, variants, selectedPattern: selected.id, boardingIndex: boarding,
     calendarCovered: pattern.w.some(window => serviceCalendarStatus(window[0], day).covered),
     timetablePublished: pattern.w.length > 0, entries };
 }

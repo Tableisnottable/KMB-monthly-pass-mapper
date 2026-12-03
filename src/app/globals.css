@@ -497,6 +497,7 @@ button {
 .menu-footnote a { color: var(--green); }
 .menu-footnote p { margin-top: 12px; }
 .station-lookup { padding: 16px; font-size: 14px; }
+.station-route-selectors { display: grid; gap: 8px; margin: 12px 0; }
 .station-search { display: flex; gap: 8px; margin: 14px 0; }
 .station-search input { border: 1px solid #c9d2c8; padding: 10px; border-radius: 4px; min-width: 0; flex: 1; }
 .station-search button { background: #277f22; color: white; border-radius: 4px; padding: 8px 14px; font-weight: bold; }
