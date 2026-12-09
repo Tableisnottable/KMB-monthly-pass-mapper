@@ -27,9 +27,9 @@ export function JointArrivalBoard({ departures, cancellations = [], operator, ro
   routeStop?: 'arrival' | 'departure';
 }) {
   const [showAll, setShowAll] = useState(false);
-  const [showDeparted, setShowDeparted] = useState(Boolean(historyQuery));
+  const [showDeparted, setShowDeparted] = useState(false);
   const [showHistoryAll, setShowHistoryAll] = useState(false);
-  const [historyLoading, setHistoryLoading] = useState(Boolean(historyQuery));
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [departedRows, setDepartedRows] = useState<(LiveDeparture & { destination?: string })[]>([]);
   const [receivedAt, setReceivedAt] = useState(() => Date.now());
@@ -37,8 +37,7 @@ export function JointArrivalBoard({ departures, cancellations = [], operator, ro
   const historyRequest = useRef<AbortController | null>(null);
   const historyKey = JSON.stringify([historyQuery?.route, historyQuery?.pattern, historyQuery?.stop, historyQuery?.board, locale, routeStop]);
   useEffect(() => {
-    historyRequest.current?.abort(); setHistoryLoaded(false); setHistoryLoading(false); setShowDeparted(Boolean(historyQuery)); setShowHistoryAll(false); setDepartedRows([]);
-    if (historyQuery) void loadDeparted();
+    historyRequest.current?.abort(); setHistoryLoaded(false); setHistoryLoading(false); setShowDeparted(false); setShowHistoryAll(false); setDepartedRows([]);
     return () => historyRequest.current?.abort();
   }, [historyKey]);
   const departureVersion = departures.map(row => row.time + ':' + row.minutes + ':' + row.operator).join('|');
@@ -79,7 +78,7 @@ export function JointArrivalBoard({ departures, cancellations = [], operator, ro
       if (!response.ok) throw new Error('Departed shifts unavailable');
       const payload = await response.json() as { data?: (LiveDeparture & { pastSchedule?: boolean; destination?: string })[] };
       if (controller.signal.aborted) return;
-      setDepartedRows((payload.data ?? []).filter(row => row.pastSchedule && !isNonOperatingDeparture(row)
+      setDepartedRows((payload.data ?? []).filter(row => row.pastSchedule && row.comparisonBasis === 'FIXED' && !isNonOperatingDeparture(row)
         && Number.isFinite(Date.parse(row.time)) && Number.isFinite(row.minutes)).sort((a, b) => Date.parse(a.time) - Date.parse(b.time)));
       setHistoryLoaded(true);
     } catch { if (!controller.signal.aborted) setHistoryLoaded(false); }

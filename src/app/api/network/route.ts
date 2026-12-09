@@ -10,7 +10,6 @@ import { hongKongServiceDate, nextPublishedDeparture, publishedDeparturesAround,
 import { isResidentsService, searchTimetableRouteGroups, searchTimetableRoutes, timetableRoutes } from '../../../data/timetableCatalog';
 import { residentsDirectoryMeta, residentsOperator, residentsRoute, residentsRoutes } from '../../../data/residentsServices';
 import { departureTimingType, departureType } from '../../../domain/departureType';
-import { scheduledBusRuns } from '../../../data/networkVehicles';
 
 import { isSpecialBusPattern } from '../../../data/routeService';
 import { longWinE32AScheduleSource } from '../../../data/longWinSpecialServices';
@@ -27,8 +26,8 @@ export async function GET(request: NextRequest) {
     const index = networkPatterns.findIndex(pattern => pattern.id === p.get('pattern'));
     if (index < 0) return NextResponse.json({ error: 'Unknown direction.' }, { status: 404 });
     const now = new Date();
-    return NextResponse.json({ data: scheduledBusRuns(index, now), meta: {
-      source: 'TIMETABLE', gpsAvailable: false, fetchedAt: now.toISOString(),
+    return NextResponse.json({ data: [], meta: {
+      source: 'UNAVAILABLE', gpsAvailable: false, fetchedAt: now.toISOString(),
     } }, { headers: { 'Cache-Control': 'no-store' } });
   }
   if (resource === 'route-map') {
@@ -196,7 +195,8 @@ export async function GET(request: NextRequest) {
     const observedTimes = new Set(observed.map(row => Date.parse(row.time)).filter(Number.isFinite));
     const historical = includeHistory && (routeStop || leg.mode !== 'SUBWAY' && leg.mode !== 'LIGHT_RAIL')
       ? publishedDeparturesAround(leg.networkPattern!, leg.boardingIndex ?? 0, now, 24 * 60, 0, routeStop)
-        .filter(row => row.pastSchedule && !observedTimes.has(Date.parse(row.time)) && !cancelled.has(Date.parse(row.time)))
+        .filter(row => row.pastSchedule && row.comparisonBasis === 'FIXED'
+          && !observedTimes.has(Date.parse(row.time)) && !cancelled.has(Date.parse(row.time)))
       : [];
     const upcoming = (includeHistory ? [] : routeStop
       ? publishedDeparturesAround(leg.networkPattern!, leg.boardingIndex ?? 0, now, 0, Infinity, true)

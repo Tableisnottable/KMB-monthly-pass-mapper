@@ -17,7 +17,7 @@ export function RouteBusMarkers({ map, patternId, stops, paths, operator, number
   map: Leaflet.Map; patternId: string; stops: MapStop[]; paths?: Coordinate[][];
   operator: string; number: string; locale: PlannerLocale; onStop: (index: number) => void;
 }) {
-  const [enabled, setEnabled] = useState(true);
+  const [enabled, setEnabled] = useState(false);
   const [runs, setRuns] = useState<ScheduledBusRun[]>([]);
   const [clock, setClock] = useState(Date.now);
   const markers = useRef(new Map<string, Leaflet.Marker>());
@@ -84,8 +84,8 @@ export function RouteBusMarkers({ map, patternId, stops, paths, operator, number
     <label><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />{copy(locale, '顯示巴士', 'Show buses')}</label>
     {enabled && <small role="status">{polling.failed ? copy(locale, '暫未能更新', 'Could not update')
       : !paths ? copy(locale, '載入路線…', 'Loading route…') : !track ? copy(locale, '位置暫不可用', 'Positions unavailable')
-      : !polling.updatedAt ? copy(locale, '載入班次…', 'Loading trips…') : positions.length ? copy(locale, `${positions.length} 輛 · 時間表估算`, `${positions.length} buses · timetable estimate`)
-      : copy(locale, '暫無可顯示的估算', 'No estimates to show')}
-      <span>{copy(locale, '非即時 GPS', 'Not live GPS')}</span></small>}
+      : positions.length ? copy(locale, `${positions.length} 輛 · 即時位置推算`, `${positions.length} buses · live ETA estimate`)
+      : copy(locale, '暫無公開車輛位置', 'No public vehicle positions')}
+      <span>{copy(locale, '到站預測不代表 GPS 位置', 'Arrival predictions are not GPS positions')}</span></small>}
   </aside>;
 }
