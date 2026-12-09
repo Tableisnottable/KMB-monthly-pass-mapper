@@ -30,3 +30,7 @@ export function getStaticKmbRouteStops(
 export function getStaticKmbStopVariants(route: string, bound: 'inbound' | 'outbound') {
   return Array.from(routeStopByKey.get(`${route}|${bound}`)?.values() ?? []);
 }
+
+export function getStaticKmbServices(route: string, bound: 'inbound' | 'outbound') {
+  return Array.from(routeStopByKey.get(`${route}|${bound}`) ?? [], ([serviceType, stops]) => ({ serviceType, stops }));
+}

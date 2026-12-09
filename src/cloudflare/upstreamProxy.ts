@@ -1,5 +1,5 @@
 const paths: Record<string, RegExp> = {
-  'data.etabus.gov.hk': /^\/v1\/transport\/kmb\/(?:route|stop|route-stop|eta|stop-eta)(?:\/|$)/,
+  'data.etabus.gov.hk': /^\/v1\/transport\/kmb\/(?:route|stop|route-stop|route-eta|eta|stop-eta)(?:\/|$)/,
   'rt.data.gov.hk': /^\/(?:v2\/transport\/citybus\/(?:route|stop|route-stop|eta|stop-eta)(?:\/|$)|v1\/transport\/mtr\/(?:getSchedule\.php|lrt\/getSchedule)$)/,
   'data.etagmb.gov.hk': /^\/(?:route-stop|eta\/route-stop)\//,
   'resource.data.one.gov.hk': /^\/td\/en\/specialtrafficnews\.xml$/,

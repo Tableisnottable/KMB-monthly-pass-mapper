@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { safeProviderUrl, providerCacheSeconds, proxyProvider } from './upstreamProxy';
 describe('Free-hosting public provider proxy', () => {
+  it('refreshes bulk route predictions with the short live-data cache lifetime', () => {
+    expect(providerCacheSeconds(new URL('https://data.etabus.gov.hk/v1/transport/kmb/route-eta/968/1'))).toBe(15);
+  });
   it.each([
     'https://data.etabus.gov.hk/v1/transport/kmb/stop-eta/ABCD',
+    'https://data.etabus.gov.hk/v1/transport/kmb/route-eta/968/1',
     'https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/001/104',
     'https://rt.data.gov.hk/v1/transport/mtr/getSchedule.php?line=TWL&sta=CSW',
     'https://rt.data.gov.hk/v1/transport/mtr/lrt/getSchedule?station_id=920',

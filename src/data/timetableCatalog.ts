@@ -1,9 +1,11 @@
-import { networkRoutes } from './transportNetwork';
+import routes from './transport/routes-0.json';
+import type { NetworkRoute } from './transportNetwork';
 import { residentsRoutes } from './residentsServices';
 import { compareRouteResults } from './routeOrder';
 import { isSpecialBusPattern, routeServiceKey } from './routeService';
 
 // Preserve GTFS schedules and company metadata when a directory entry overlaps.
+const networkRoutes = routes as NetworkRoute[];
 const scheduledNumbers = new Set(networkRoutes.map(route => route[2].toUpperCase()));
 export const timetableRoutes = [
   ...networkRoutes.map(r => ({ id: r[0], operator: r[1], number: r[2], nameTc: r[3], nameEn: r[4], mode: r[5] })),

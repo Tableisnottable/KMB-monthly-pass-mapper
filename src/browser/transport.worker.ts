@@ -33,7 +33,8 @@ worker.onmessage = async ({ data }) => {
   try {
     const url = new URL(data.url, worker.location.origin), load = handlers[url.pathname as keyof typeof handlers];
     if (!load) throw new Error('Unsupported transport operation.');
-    const { GET } = await load();
+    const { GET } = await (url.pathname === '/api/network' && url.searchParams.get('resource') === 'routes'
+      ? import('../app/api/network/catalogue') : load());
     if (cancelled.has(data.id)) return;
     const response = await GET(new NextRequest(url) as unknown as import('next/server').NextRequest);
     const body = await response.text();

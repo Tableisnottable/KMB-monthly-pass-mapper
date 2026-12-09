@@ -59,3 +59,23 @@ export function scheduledBusPosition(run: ScheduledBusRun, track: BusTrack, now:
   const point: Coordinate = [a[0] + (b[0] - a[0]) * fraction, a[1] + (b[1] - a[1]) * fraction];
   return { point, nextStop, arrivalTime: new Date(start + offsets[nextStop] * 60000).toISOString() };
 }
+
+/** Place an ETA-linked vehicle estimate along the verified route road line. */
+export function estimatedBusPoint(position: number, track: BusTrack): Coordinate | null {
+  if (!Number.isFinite(position) || position < 0 || position > track.stopDistances.length - 1) return null;
+  const from = Math.min(Math.floor(position), track.stopDistances.length - 2), fraction = position - from;
+  const along = track.stopDistances[from] + (track.stopDistances[from + 1] - track.stopDistances[from]) * fraction;
+  const segment = track.distances.findIndex((value, index) => index > 0 && value >= along);
+  if (segment < 1) return null;
+  const length = track.distances[segment] - track.distances[segment - 1];
+  const ratio = length ? (along - track.distances[segment - 1]) / length : 0;
+  const a = track.points[segment - 1], b = track.points[segment];
+  return [a[0] + (b[0] - a[0]) * ratio, a[1] + (b[1] - a[1]) * ratio];
+}
+
+/** Stay on the confirmed approach segment until another live observation arrives. */
+export function advanceEstimatedBus(bus: { position: number; nextStop: number; segmentMinutes: number }, elapsedMinutes: number) {
+  if (!Number.isFinite(bus.position) || !Number.isFinite(bus.nextStop) || !(bus.segmentMinutes > 0)
+    || !Number.isFinite(elapsedMinutes)) return NaN;
+  return Math.min(bus.nextStop, bus.position + Math.max(0, elapsedMinutes) / bus.segmentMinutes);
+}

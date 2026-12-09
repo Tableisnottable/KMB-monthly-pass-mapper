@@ -55,6 +55,7 @@ export interface KmbStopEtaRecord {
   rmk_tc: string;
   rmk_en?: string;
   data_timestamp?: string;
+  service_type?: number | string;
 }
 
 export interface CitybusRouteStopRecord {
@@ -160,6 +161,25 @@ const kmbRouteStopCache = new Map<string, { data: KmbRouteStopRecord[]; expiresA
 const kmbStopEtaCache = new Map<string, { data: KmbStopEtaRecord[]; expiresAt: number }>();
 const kmbRouteStopInflight = new Map<string, Promise<KmbRouteStopRecord[]>>();
 const kmbStopEtaInflight = new Map<string, Promise<KmbStopEtaRecord[]>>();
+const kmbRouteEtaCache = new Map<string, { expires: number; data: KmbStopEtaRecord[] }>();
+const kmbRouteEtaInflight = new Map<string, Promise<KmbStopEtaRecord[]>>();
+
+/** The bulk route feed avoids one upstream request for every stop. */
+export async function getKmbRouteEta(route: string, serviceType: string) {
+  const key = route + ':' + serviceType;
+  const cached = kmbRouteEtaCache.get(key);
+  if (cached && cached.expires > Date.now()) return cached.data;
+  let pending = kmbRouteEtaInflight.get(key);
+  if (!pending) {
+    pending = fetchJson<{ data: KmbStopEtaRecord[] }>(`${HK_TRANSIT_API.kmb}/route-eta/${encodeURIComponent(route)}/${encodeURIComponent(serviceType)}`)
+      .then(payload => {
+        kmbRouteEtaCache.set(key, { expires: Date.now() + 20_000, data: payload.data });
+        return payload.data;
+      }).finally(() => kmbRouteEtaInflight.delete(key));
+    kmbRouteEtaInflight.set(key, pending);
+  }
+  return pending;
+}
 
 export async function getKmbRouteStops(route: string, bound: 'inbound' | 'outbound', serviceType = '1') {
   const key = `${route}|${bound}|${serviceType}`;

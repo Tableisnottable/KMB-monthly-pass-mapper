@@ -4,6 +4,7 @@ import { GET } from './route';
 import { networkPatterns, networkRoutes, networkStops } from '../../../data/transportNetwork';
 import { enrichJourneyArrivals, enrichTerminalArrivals } from '../../../data/multimodalLive';
 
+vi.mock('../../../data/routeVehicleEstimates', () => ({ routeVehicleEstimates: vi.fn(async () => ({ data: [], meta: { source: 'UNAVAILABLE', gpsAvailable: false } })) }));
 vi.mock('../../../lib/cloudflare', () => ({ getRateLimiter: vi.fn(async () => null) }));
 vi.mock('../../../data/multimodalLive', () => ({ enrichJourneyArrivals: vi.fn(async () => undefined), enrichTerminalArrivals: vi.fn(async () => undefined) }));
 const lookup = (params: string) => GET(new NextRequest('http://localhost/api/network?' + params));
@@ -341,6 +342,22 @@ describe('All-network catalogue', () => {
     expect(estimates.some((row: { minutes: number }) => row.minutes > 60)).toBe(true);
     expect(estimates.every((row: { minutes: number }) => row.minutes <= 180)).toBe(true);
     expect(new Set(data.map((row: { time: string }) => Date.parse(row.time))).size).toBe(data.length);
+  });
+  it('keeps ambiguous and short-turn provider predictions ahead of all local timetable estimates', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-13T21:11:00+08:00'));
+    const pattern = networkPatterns.find(pattern => networkRoutes[pattern.r][2] === 'B10' && networkStops[pattern.s[0]][0] === '13393')!;
+    vi.mocked(enrichJourneyArrivals).mockImplementation(async routes => {
+      routes[0].legs![0].liveDepartures = [null, 'different-short-turn'].map(timetablePatternId => ({
+        time: '2026-11-13T21:45:00+08:00', minutes: 34, operator: 'KMB',
+        timetablePatternId, destinationTc: '特別終點', scheduleMatch: 'UNVERIFIED', timingType: 'LIVE',
+      }));
+    });
+    const params = new URLSearchParams({ resource: 'departures', pattern: pattern.id, board: '0', stop: '13393' });
+    const { data } = await (await lookup(params.toString())).json();
+    expect(data.filter((row: { timetableEstimate?: boolean }) => !row.timetableEstimate)).toHaveLength(2);
+    expect(data.filter((row: { timetableEstimate?: boolean }) => row.timetableEstimate)
+      .every((row: { time: string }) => Date.parse(row.time) > Date.parse('2026-11-13T21:45:00+08:00'))).toBe(true);
+    expect(data[0].destinationTc).toBe('特別終點');
   });
   it('does not append the original slot behind an early-shifted prediction or a confirmed cancellation', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-13T21:01:00+08:00'));

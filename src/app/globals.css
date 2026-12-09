@@ -1020,7 +1020,7 @@ html:has(.endpoint-map-expanded) { overflow: hidden; }
 .arrival-live-status { display: inline-flex; align-items: center; gap: 5px; color: #176b3a !important; font-size: 11px !important; font-weight: 700; }
 .arrival-live-status > span { width: 7px; height: 7px; border-radius: 50%; background: #219653; }
 .route-browser-stops .departure-choices { gap: 0; }
-.route-browser-stops .departure-choice { grid-template-columns: minmax(34px, auto) minmax(0, 1fr); gap: 5px 10px; padding: 9px 7px; border-bottom: 1px solid #e2e8ef; border-radius: 0; }
+.route-browser-stops .departure-choice { grid-template-columns: minmax(34px, auto) minmax(0, 1fr) auto; gap: 5px 10px; padding: 9px 7px; border-bottom: 1px solid #e2e8ef; border-radius: 0; }
 .route-browser-stops .departure-choice:last-child { border-bottom: 0; }
 .route-browser-stops .departure-choice-company { align-self: center; }
 .route-browser-stops .departure-choice-company .arrival-company { margin: 0; font-size: 10px; font-weight: 750; }
@@ -1031,7 +1031,9 @@ html:has(.endpoint-map-expanded) { overflow: hidden; }
 .route-browser-stops .departure-choice-clock > span { color: #485d6c; font-size: 12px; }
 .route-browser-stops .departure-choice-clock > time { color: #4e5e70; font-size: 15px; font-weight: 550; }
 .route-browser-stops .departure-choice-status > .timetable-difference { order: 2; width: 100%; margin: 0; }
-.route-browser-stops .departure-choice-wait { display: none; }
+.route-browser-stops .departure-choice-wait { display: block; }
+.route-browser-stops .departure-choice-wait small { padding: 6px 8px; border: 1px solid #bbd8c1; border-radius: 7px; color: #23683e; background: #fff; font-size: 11px; font-weight: 700; }
+.route-browser-stops .departure-choice:focus-visible { outline: 2px solid #267949; outline-offset: -2px; }
 .route-numbered-map-stop > span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; border: 2px solid; background: #fff; color: #233746; font: 800 12px/1 Arial, sans-serif; box-shadow: 0 1px 4px #253b4970; }
 .arrival-destination { color: #334b59; font-size: 12px; font-weight: 700; }
 .route-browser-stops .arrival-company { color: #17212b; }
@@ -1305,3 +1307,12 @@ html:has(.endpoint-map-expanded) { overflow: hidden; }
 .pass-catalog-region[open] > summary::before { transform: rotate(90deg); }
 .pass-catalog-region > summary > span { margin-left: auto; font-size: 11px; color: #607b6c; }
 .pass-catalog-region .pass-catalog-item:last-child { border-bottom: 0; }
+
+.route-device-preview { padding: 7px 12px; border: 1px solid #ffffff80; border-radius: 8px; font-size: 12px; }
+@media (min-width: 701px) {
+  .route-browser.is-phone-preview { width: 390px; max-width: 100%; height: calc(100dvh - 32px); margin: 16px auto; border: 1px solid #b7c5ce; border-radius: 22px; box-shadow: 0 10px 45px #152e4333; }
+  .is-phone-preview .route-browser-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(160px, 32dvh) minmax(0, 1fr); }
+  .is-phone-preview .route-browser-map { grid-row: 1; grid-column: 1; }
+  .is-phone-preview .route-browser-controls { grid-row: 2; grid-column: 1; border-radius: 18px 18px 0 0; margin-top: -12px; z-index: 1000; background: #f3f6f8; }
+}
+@media (max-width: 700px) { .route-device-preview { display: none; } }

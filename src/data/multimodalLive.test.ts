@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { networkPatterns, networkRoutes, networkStop, networkStops } from './transportNetwork';
-import { enrichJourneyArrivals, enrichTerminalArrivals, providerTimestamp } from './multimodalLive';
+import { busDestinationMatches, enrichJourneyArrivals, enrichTerminalArrivals, providerTimestamp } from './multimodalLive';
 import type { Route } from '../engine/UpgradedScoringEngine';
 import { getCitybusEta, getKmbStops, getKmbStopEta } from './hkTransitApi';
 import { getStaticKmbStopVariants } from './kmbRouteStopsStatic';
@@ -23,6 +23,15 @@ function railRoute(): Route {
 }
 
 describe('Official live arrivals', () => {
+  it('recognizes operator termini without the snapshot bus-terminus suffix and keeps directions distinct', () => {
+    const outbound = networkPatterns.findIndex(pattern => pattern.id === 'td:534');
+    const inbound = networkPatterns.findIndex(pattern => pattern.id === 'td:535');
+    expect(busDestinationMatches(outbound, '銅鑼灣(天后)')).toBe(true);
+    expect(busDestinationMatches(inbound, '元朗(西)')).toBe(true);
+    expect(busDestinationMatches(inbound, '元朗(西)總站')).toBe(true);
+    expect(busDestinationMatches(inbound, '銅鑼灣(天后)')).toBe(false);
+    expect(busDestinationMatches(outbound, '元朗公園')).toBe(false);
+  });
   it('propagates a live ETA from the previous stop to the selected terminal', async () => {
     const index = networkPatterns.findIndex(pattern => networkRoutes[pattern.r][1] === 'KMB' && pattern.s.length > 2);
     const pattern = networkPatterns[index], routeNumber = networkRoutes[pattern.r][2], terminal = pattern.s.length - 1, previous = terminal - 1;

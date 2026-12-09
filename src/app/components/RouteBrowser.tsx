@@ -20,12 +20,15 @@ export function RouteBrowser() {
   const [patternId, setPatternId] = useState(''), [stopIndex, setStopIndex] = useState(0);
   const [selectedTrip, setSelectedTrip] = useState<{ board: number; departure: LiveDeparture; key: string } | null>(null);
   const [tripProgress, setTripProgress] = useState<{ position: number; time: string; source: string }[]>([]);
+  const [phonePreview, setPhonePreview] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(false), [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
   useEffect(() => { const p = new URLSearchParams(window.location.search); setLocale(p.get('lang') === 'en' ? 'en' : 'zh'); setQuery(p.get('q') ?? ''); return () => active.current?.abort(); }, []);
   useEffect(() => {
     const controller = new AbortController();
-    if (!query.trim()) { setMatches([]); return; }
+    if (!query.trim()) { setMatches([]); setSearching(false); return; }
+    setSearching(true);
     const timer = setTimeout(async () => {
       try {
         const response = await transportFetch('/api/network?' + new URLSearchParams({ resource: 'routes', group: '1', mode: 'BUS', q: query, limit: '80' }), { signal: controller.signal });
@@ -33,7 +36,8 @@ export function RouteBrowser() {
         const payload = await response.json();
         if (!controller.signal.aborted) { setMatches(payload.data); setError(''); }
       } catch { if (!controller.signal.aborted) setError(copy(locale, '搜尋失敗，請重試', 'Search failed. Please retry.')); }
-    }, 250);
+      finally { if (!controller.signal.aborted) setSearching(false); }
+    }, 100);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [query, locale]);
   async function choose(row: RouteRow) {
@@ -64,15 +68,17 @@ export function RouteBrowser() {
   const pattern = patterns.find(item => item.id === patternId), stop = pattern?.stops[stopIndex];
   const [primaryColour, secondaryColour] = routeLineColours(route?.operator ?? '', route?.number);
   const leg = route && pattern && stop ? routeStopLeg(route, pattern, stopIndex) : undefined;
-  return <main className="route-browser" lang={locale === 'zh' ? 'zh-HK' : 'en'}>
+  return <main className={'route-browser' + (phonePreview ? ' is-phone-preview' : '')} lang={locale === 'zh' ? 'zh-HK' : 'en'}>
     <header className="route-browser-header"><a href={locale === 'en' ? '/en' : '/'} aria-label={copy(locale, '返回規劃', 'Back to planner')}><PlannerIcon name="back" size={23} /></a>
-      <h1>{copy(locale, '查路線', 'Bus routes')}</h1><a href={'/routes?lang=' + (locale === 'en' ? 'zh' : 'en')}>{locale === 'en' ? '中' : 'EN'}</a></header>
+      <h1>{copy(locale, '查路線', 'Bus routes')}</h1><button type="button" className="route-device-preview" aria-pressed={phonePreview} onClick={() => setPhonePreview(value => !value)}>{phonePreview ? copy(locale, '桌面版', 'Desktop') : copy(locale, '手機預覽', 'Phone view')}</button>
+      <a href={'/routes?lang=' + (locale === 'en' ? 'zh' : 'en')}>{locale === 'en' ? '中' : 'EN'}</a></header>
     <div className="route-browser-layout"><section className="route-browser-controls">
       <label className="route-number-search"><PlannerIcon name="bus" size={22} /><input aria-label={copy(locale, '巴士路線號碼', 'Bus route number')} autoComplete="off" value={query} placeholder={copy(locale, '輸入路線，例如 74X', 'Route number, e.g. 74X')} onChange={event => { setQuery(event.target.value); setRoute(null); setPatterns([]); }} /></label>
       {!route ? <div className="route-number-matches">{matches.map(row => <button type="button" key={row.id} onClick={() => void choose(row)}>
         <strong className="route-badge" style={routeBadgeStyle(row.operator, row.number)}>{row.number}</strong><span>{locale === 'en' ? row.nameEn : row.nameTc}<small>{operatorName(row.operator, locale)}</small></span><PlannerIcon name="chevron" size={17} /></button>)}
         {!query && <p>{copy(locale, '輸入號碼，查看方向、車站及到站時間。', 'Enter a number for directions, stops and arrivals.')}</p>}
-        {!!query && !matches.length && !error && <p>{copy(locale, '暫無相符路線', 'No matching route')}</p>}</div> : <>
+        {searching && <p role="status">{copy(locale, '搜尋中…', 'Searching…')}</p>}
+        {!!query && !matches.length && !error && !searching && <p>{copy(locale, '暫無相符路線', 'No matching route')}</p>}</div> : <>
         <div className="route-browser-heading"><strong className="route-badge" style={routeBadgeStyle(route.operator, route.number)}>{route.number}</strong><span>{operatorName(route.operator, locale)}</span><button type="button" onClick={() => setRoute(null)}>{copy(locale, '更換', 'Change')}</button></div>
         <label className="route-direction"><span>{copy(locale, '方向', 'Direction')}</span><select value={patternId} onChange={event => { setPatternId(event.target.value); setStopIndex(0); setSelectedTrip(null); }}>{patterns.map(item => <option key={item.id} value={item.id}>{routePatternLabel(item, locale)}</option>)}</select></label>
         <a className="route-timetable-link" href={'/timetables?' + new URLSearchParams({ route: pattern?.routeId ?? route.id, pattern: patternId, lang: locale,
@@ -100,7 +106,7 @@ export function RouteBrowser() {
             </span>
             <PlannerIcon name="chevron" size={16} />
           </button>
-          {i === stopIndex && leg && <LegArrivalBoard key={pattern.id + ':' + i} leg={leg} locale={locale} laterConnection={false}
+          {i === stopIndex && leg && <LegArrivalBoard key={pattern.id + ':' + i} leg={{ ...leg, selectedDepartureKey: selectedTrip?.board === i ? selectedTrip.key : undefined }} locale={locale} laterConnection={false}
             routeStop={item.boarding && i < pattern.stops.length - 1 ? 'departure' : 'arrival'}
             onSelectDeparture={(departure, key) => { setSelectedTrip({ board: i, departure, key }); setTripProgress([]); }} />}
         </li>)}</ol>

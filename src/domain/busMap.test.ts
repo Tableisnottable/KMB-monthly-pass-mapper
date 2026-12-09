@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildBusTrack, scheduledBusPosition, type ScheduledBusRun } from './busMap';
+import { buildBusTrack, scheduledBusPosition, estimatedBusPoint, advanceEstimatedBus, type ScheduledBusRun } from './busMap';
 
 const start: [number, number] = [22.3, 114.1], bend: [number, number] = [22.31, 114.1], end: [number, number] = [22.31, 114.11];
 const run: ScheduledBusRun = { id: 'test', departureTime: '2026-11-19T10:00:00+08:00', arrivalTime: '2026-11-19T10:20:00+08:00', stopOffsetsMinutes: [0, 20] };
@@ -17,6 +17,16 @@ describe('Estimated bus positions on the road', () => {
     expect(late.point[1]).toBeGreaterThan(bend[1]);
     expect(late.nextStop).toBe(1);
     expect(late.arrivalTime).toBe('2026-11-19T02:20:00.000Z');
+  });
+  it('keeps live estimates on the road and stops extrapolation at the next observed stop', () => {
+    const track = buildBusTrack([[start, bend, end]], [start, bend, end])!;
+    expect(estimatedBusPoint(0.5, track)).toEqual([22.305, 114.1]);
+    expect(estimatedBusPoint(2, track)).toEqual(end);
+    expect(estimatedBusPoint(3, track)).toBeNull();
+    expect(estimatedBusPoint(NaN, track)).toBeNull();
+    expect(advanceEstimatedBus({ position: 0.5, nextStop: 1, segmentMinutes: 4 }, 1)).toBe(0.75);
+    expect(advanceEstimatedBus({ position: 0.5, nextStop: 1, segmentMinutes: 4 }, 10)).toBe(1);
+    expect(advanceEstimatedBus({ position: 0.5, nextStop: 1, segmentMinutes: 0 }, 10)).toBeNaN();
   });
   it('removes buses before departure and after arrival, and advances between stops', () => {
     const track = buildBusTrack([[start, bend, end]], [start, bend, end])!;

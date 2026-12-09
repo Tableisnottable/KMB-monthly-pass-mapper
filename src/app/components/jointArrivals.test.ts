@@ -146,15 +146,15 @@ describe('Joint operator arrival displays', () => {
     const changed = html.slice(html.indexOf('data-departure-type="CHANGED"'), html.indexOf('role="listitem"', html.indexOf('data-departure-type="CHANGED"')));
     expect(changed.match(/class="departure-type /g)).toHaveLength(1);
   });
-  it('offers more departures while initially showing three rows', () => {
+  it('shows all available timetable departures by default', () => {
     const departures: LiveDeparture[] = Array.from({ length: 13 }, (_, i) => ({
       time: new Date(Date.parse('2026-11-14T13:00:00Z') + i * 15 * 60000).toISOString(), minutes: i * 15,
       departureType: 'SCHEDULED', timetableEstimate: true, scheduleMatch: 'MATCHED',
     }));
     const html = renderToStaticMarkup(createElement(JointArrivalBoard, { locale: 'en', operator: 'KMB', departures }));
-    expect(html.match(/role="listitem"/g)).toHaveLength(3);
-    expect(html).toContain('More departures (+10)');
-    expect(html).toContain('aria-expanded="false"');
+    expect(html.match(/role="listitem"/g)).toHaveLength(13);
+    expect(html).not.toContain('More departures');
+    expect(html).toContain('arrival-board-scroll');
   });
   it('shows every provider prediction without requiring the more button, including simultaneous buses', () => {
     const departures: LiveDeparture[] = Array.from({ length: 9 }, (_, i) => ({
@@ -164,10 +164,11 @@ describe('Joint operator arrival displays', () => {
     departures.splice(3, 0, { time: '2026-11-14T13:06:00Z', minutes: 6, timetableEstimate: true, scheduleMatch: 'MATCHED' });
     const html = renderToStaticMarkup(createElement(JointArrivalBoard, { locale: 'en', operator: 'KMB', departures,
       onSelectDeparture() {}, historyQuery: { route: 'test', stop: 'stop' } }));
-    expect(html.match(/role="radio"/g)).toHaveLength(9);
+    expect(html.match(/role="radio"/g)).toHaveLength(10);
     expect(html.indexOf('Loading past departures')).toBeLessThan(html.indexOf('arrival-now-divider'));
     expect(html.indexOf('arrival-now-divider')).toBeLessThan(html.indexOf('class="departure-choices"'));
-    expect(html).toContain('More departures (+1)');
+    expect(html).not.toContain('More departures');
+    expect(html).toContain('Select');
     expect(html).toContain('arrival-board-scroll');
   });
   it('removes stock provider remarks without swallowing useful service messages', () => {

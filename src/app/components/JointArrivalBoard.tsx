@@ -26,7 +26,6 @@ export function JointArrivalBoard({ departures, cancellations = [], operator, ro
   historyQuery?: { stop: string; route: string; pattern?: string; board?: number };
   routeStop?: 'arrival' | 'departure';
 }) {
-  const [showAll, setShowAll] = useState(false);
   const [showDeparted, setShowDeparted] = useState(false);
   const [showHistoryAll, setShowHistoryAll] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -50,7 +49,6 @@ export function JointArrivalBoard({ departures, cancellations = [], operator, ro
   const rows = departures.filter(row => !isNonOperatingDeparture(row) && !row.pastSchedule && Number.isFinite(Date.parse(row.time)) && Number.isFinite(row.minutes)
     && row.minutes >= 0 && row.minutes - Math.max(0, clock - receivedAt) / 60000 >= -1)
     .slice().sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
-  const collapsedCount = rows.filter((row, index) => !row.timetableEstimate || index < 3).length;
   const companyLabel = (id?: string) => !(id ?? (operator.includes('+') ? undefined : operator)) || id?.includes('+') ? copy(locale, '營辦商未提供', 'Operator not supplied')
     : locale === 'zh' ? shortNames[id ?? operator] ?? operatorName(id ?? operator, locale) : id ?? operator;
   const missing = operator.split('+').filter(id => !rows.some(row => row.operator === id));
@@ -59,6 +57,7 @@ export function JointArrivalBoard({ departures, cancellations = [], operator, ro
     const local = hongKongInputValue(new Date(time));
     return (local.slice(0, 10) !== today ? local.slice(5, 10).replace('-', '/') + ' ' : '') + local.slice(11);
   };
+  const occurrences = new Map<string, number>();
   async function toggleDeparted() {
     if (showDeparted) { setShowDeparted(false); return; }
     setShowDeparted(true);
@@ -85,7 +84,7 @@ export function JointArrivalBoard({ departures, cancellations = [], operator, ro
     finally { if (!controller.signal.aborted) setHistoryLoading(false); }
   }
   return <section className="joint-arrival-board" aria-label={(routeNumber ?? '') + ' ' + copy(locale, '路線到站及班次時間', 'Route arrivals and departures')}>
-    {routeStop ? <header><strong>{[routeNumber, stopName].filter(Boolean).join(' · ')}</strong><span>{routeStop === 'arrival' ? copy(locale, '預計到站', 'Estimated arrivals') : copy(locale, '班次時間', 'Departures')}</span>
+    {routeStop ? <header><strong>{[routeNumber, stopName].filter(Boolean).join(' · ')}</strong><span>{routeStop === 'arrival' ? copy(locale, '預計到站', 'Estimated arrivals') : onSelectDeparture ? copy(locale, '選擇班次', 'Choose departure') : copy(locale, '班次時間', 'Departures')}</span>
       {rows.some(row => row.timingType === 'LIVE' || row.projectedArrival) && <span className="arrival-live-status"><span />{copy(locale, '即時', 'Live')}</span>}</header>
       : <header><strong>{[routeNumber, stopName].filter(Boolean).join(' · ')}</strong><span>{rows.length ? copy(locale, '選擇班次', 'Departures') : historyQuery ? copy(locale, '班次時間', 'Schedule') : copy(locale, '上車時間估算 · 香港時間', 'Boarding estimate · HKT')}</span></header>}
     {historyQuery && <>
@@ -110,11 +109,13 @@ export function JointArrivalBoard({ departures, cancellations = [], operator, ro
     </>}
     {historyQuery && <div className="arrival-now-divider"><span>{copy(locale, '現在', 'Now')}</span><time>{hongKongTimeLabel(new Date(clock).toISOString())}</time></div>}
     {rows.length ? <>
-      <div className={showAll || collapsedCount > 3 ? 'arrival-board-scroll' : undefined}>
+      <div className={rows.length > 3 ? 'arrival-board-scroll' : undefined}>
       <div className="departure-choices" role={onSelectDeparture ? 'radiogroup' : 'list'} aria-label={copy(locale, '選擇班次', 'Choose departure')} aria-busy={selecting}>
         {rows.map((row, index) => {
-          if (!showAll && row.timetableEstimate && index >= 3) return null;
-          const key = departureChoiceKey(row, index);
+          const identity = departureChoiceKey(row, 0);
+          const occurrence = occurrences.get(identity) ?? 0;
+          occurrences.set(identity, occurrence + 1);
+          const key = departureChoiceKey(row, occurrence);
           const chosen = selectedDepartureKey ? selectedDepartureKey === key : row.time === scheduledTime && index === rows.findIndex(item => item.time === scheduledTime);
           const unreachable = earliestTime ? Date.parse(row.time) < Date.parse(earliestTime) - 1000 : false;
           const destination = departureDestination(row, locale);
@@ -129,7 +130,7 @@ export function JointArrivalBoard({ departures, cancellations = [], operator, ro
               <TimetableDifference departure={row} locale={locale} compact />
               {arrivalRemark(row.remark) && <span className="joint-arrival-remark">{arrivalRemark(row.remark)}</span>}</span>
             <span className="departure-choice-wait">
-              {onSelectDeparture && <small>{unreachable ? copy(locale, '趕不及', 'Too early') : chosen ? copy(locale, '已選', 'Selected') : <span aria-hidden="true">○</span>}</small>}
+              {onSelectDeparture && <small>{unreachable ? copy(locale, '趕不及', 'Too early') : chosen ? copy(locale, '✓ 已選', '✓ Selected') : copy(locale, '選這班', 'Select')}</small>}
             </span>
           </>;
           return onSelectDeparture ? <button type="button" role="radio" aria-checked={chosen} disabled={unreachable || selecting}
@@ -139,7 +140,6 @@ export function JointArrivalBoard({ departures, cancellations = [], operator, ro
         })}
       </div>
       </div>
-      {rows.length > collapsedCount && <button type="button" className="arrival-more-button" aria-expanded={showAll} onClick={() => setShowAll(value => !value)}>{showAll ? copy(locale, '收起班次', 'Show fewer') : (routeStop ? copy(locale, '全部班次', 'All trips') : copy(locale, '更多班次', 'More departures')) + ` (+${rows.length - collapsedCount})`}</button>}
       {operator.includes('+') && missing.length > 0 && <p className="joint-arrival-note">{missing.map(companyLabel).join(' / ')}{copy(locale, '：未有可顯示的到站或班次。', ': no arrivals or departures available.')}</p>}
     </> : <>
       {routeStop && <p className="joint-arrival-note">{copy(locale, '暫無可顯示班次', 'No times available')}</p>}

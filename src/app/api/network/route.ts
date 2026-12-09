@@ -7,9 +7,11 @@ import { getRateLimiter } from '../../../lib/cloudflare';
 import { normalizeTransitQuery } from '../../../data/networkPlaceSearch';
 import { operatorInfo, transportOperators } from '../../../data/transportOperators';
 import { hongKongServiceDate, nextPublishedDeparture, publishedDeparturesAround, publishedTimetableSlots, routeTimetable, runMinutesNearPrediction, upcomingPublishedDepartures } from '../../../data/networkTimetable';
-import { isResidentsService, searchTimetableRouteGroups, searchTimetableRoutes, timetableRoutes } from '../../../data/timetableCatalog';
+import { isResidentsService, timetableRoutes } from '../../../data/timetableCatalog';
 import { residentsDirectoryMeta, residentsOperator, residentsRoute, residentsRoutes } from '../../../data/residentsServices';
 import { departureTimingType, departureType } from '../../../domain/departureType';
+import { catalogueResponse } from './catalogue';
+import { routeVehicleEstimates } from '../../../data/routeVehicleEstimates';
 
 import { isSpecialBusPattern } from '../../../data/routeService';
 import { longWinE32AScheduleSource } from '../../../data/longWinSpecialServices';
@@ -25,10 +27,7 @@ export async function GET(request: NextRequest) {
   if (resource === 'route-vehicles') {
     const index = networkPatterns.findIndex(pattern => pattern.id === p.get('pattern'));
     if (index < 0) return NextResponse.json({ error: 'Unknown direction.' }, { status: 404 });
-    const now = new Date();
-    return NextResponse.json({ data: [], meta: {
-      source: 'UNAVAILABLE', gpsAvailable: false, fetchedAt: now.toISOString(),
-    } }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json(await routeVehicleEstimates(index), { headers: { 'Cache-Control': 'no-store' } });
   }
   if (resource === 'route-map') {
     const routeIndex = networkRoutes.findIndex(route => route[0] === p.get('route'));
@@ -115,15 +114,7 @@ export async function GET(request: NextRequest) {
   const operator = p.get('operator'), mode = p.get('mode');
   const limit = Math.min(500, Math.max(1, Number(p.get('limit')) || 50));
   if (query.length > 120) return NextResponse.json({ error: 'Query is too long.' }, { status: 400 });
-  if (resource === 'routes') {
-    const grouped = p.get('group') === '1';
-    const exact = p.get('exact') === '1';
-    const data = (grouped ? searchTimetableRouteGroups : searchTimetableRoutes)(query, operator, mode)
-      .filter(route => !exact || (route.number.toLowerCase() === query && route.operator !== 'RESIDENTS'));
-    const offset = Math.max(0, Math.floor(Number(p.get('offset')) || 0));
-    return NextResponse.json({ data: data.slice(offset, offset + limit).map(r => ({ ...r,
-      company: r.operator === 'RESIDENTS' ? residentsOperator : operatorInfo(r.operator) })), total: data.length, hasMore: offset + limit < data.length }, { headers: { 'Cache-Control': 'public, max-age=3600' } });
-  }
+  if (resource === 'routes') return catalogueResponse(p);
   if (resource === 'stops') {
     const needle = normalizeTransitQuery(query);
     const data = networkStops.map((s, index) => ({ s, index })).filter(({ s }) =>
@@ -200,11 +191,10 @@ export async function GET(request: NextRequest) {
       publishedHeadwayMinutes: leg.publishedHeadwayMinutes,
       status: leg.serviceEnded ? 'NO_UPCOMING' : leg.serviceStatus };
     const observed = leg.liveDepartures ?? [];
-    const selectedObservations = observed.filter(row => row.timetablePatternId === undefined || row.timetablePatternId === pattern.id);
     const terminalStop = networkStops[pattern.s.at(-1)!];
     // Append only beyond the provider's preview. A timetable row must not
     // reintroduce a departure that may already have moved or been cancelled.
-    const previewEnd = Math.max(now.getTime() - 1, ...selectedObservations.flatMap(row => [Date.parse(row.time),
+    const previewEnd = Math.max(now.getTime() - 1, ...observed.flatMap(row => [Date.parse(row.time),
       ...(departureType(row) === 'CHANGED' && row.timetableTime ? [Date.parse(row.timetableTime)] : [])]).filter(Number.isFinite));
     const cancelled = new Set((leg.departureNotices ?? []).flatMap(row => row.time ? [Date.parse(row.time)] : []));
     const observedTimes = new Set(observed.map(row => Date.parse(row.time)).filter(Number.isFinite));

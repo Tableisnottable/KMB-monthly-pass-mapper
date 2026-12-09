@@ -110,7 +110,8 @@ const busVariantsByNumber = new Map<string, BusVariant[]>();
 function stopNames(stop: number) {
   return networkStops[stop].slice(1, 3).flatMap(value => {
     const name = String(value);
-    return [name, name.split(/[,，]/)[0]].map(normalizeTransitQuery);
+    return [name, name.split(/[,，]/)[0]].flatMap(value => [normalizeTransitQuery(value),
+      normalizeTransitQuery(value.replace(/(?:\s+BUS\s+TERMINUS|巴士總站|巴士总站|總站|总站)$/i, ''))]);
   });
 }
 
@@ -141,6 +142,12 @@ function busVariants(number: string) {
     busVariantsByNumber.set(number, variants);
   }
   return variants;
+}
+
+export function busDestinationMatches(index: number, destinationTc: string, destinationEn?: string) {
+  const pattern = networkPatterns[index], route = networkRoutes[pattern.r];
+  const variant = busVariants(route[2]).find(item => item.index === index);
+  return !!variant && [destinationTc, destinationEn].some(name => !!name && variant.names.has(normalizeTransitQuery(name)));
 }
 
 /** Match to onward patterns at this stop before using a bus for a connection or timetable inference. */
