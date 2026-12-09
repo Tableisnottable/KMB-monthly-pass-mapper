@@ -1037,6 +1037,12 @@ html:has(.endpoint-map-expanded) { overflow: hidden; }
 .route-browser-stops .arrival-company { color: #17212b; }
 .route-browser-stops .departure-choice:hover { background: #f1f6fb; }
 .route-browser-stops .departure-choice.is-selected { border-color: #7ab38b; background: #e8f5eb; }
+.route-selected-trip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 12px 0; padding: 12px 14px; border: 1px solid #abd4b3; border-radius: 12px; background: #edf8ee; color: #27583a; font-size: 13px; }
+.route-selected-trip strong { font-variant-numeric: tabular-nums; }
+.route-selected-trip > span { color: #557263; }
+.route-selected-trip button { margin-left: auto; padding: 6px 10px; border: 1px solid #c1d9c7; border-radius: 8px; background: #fff; color: #355b42; font-weight: 700; }
+.route-selected-trip > small { width: 100%; color: #5e7465; font-size: 11px; }
+.route-browser-stops .route-stop-projected-time { width: 100%; color: #24684b; font-weight: 700; font-variant-numeric: tabular-nums; }
 .route-browser-stops .departure-choice .joint-arrival-remark { width: 100%; }
 .route-browser-map { position: relative; min-height: 0; min-width: 0; }
 .route-browser-map > div { height: 100%; width: 100%; }

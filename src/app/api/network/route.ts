@@ -6,7 +6,7 @@ import type { Route } from '../../../engine/UpgradedScoringEngine';
 import { getRateLimiter } from '../../../lib/cloudflare';
 import { normalizeTransitQuery } from '../../../data/networkPlaceSearch';
 import { operatorInfo, transportOperators } from '../../../data/transportOperators';
-import { hongKongServiceDate, nextPublishedDeparture, publishedDeparturesAround, publishedTimetableSlots, routeTimetable, upcomingPublishedDepartures } from '../../../data/networkTimetable';
+import { hongKongServiceDate, nextPublishedDeparture, publishedDeparturesAround, publishedTimetableSlots, routeTimetable, runMinutesNearPrediction, upcomingPublishedDepartures } from '../../../data/networkTimetable';
 import { isResidentsService, searchTimetableRouteGroups, searchTimetableRoutes, timetableRoutes } from '../../../data/timetableCatalog';
 import { residentsDirectoryMeta, residentsOperator, residentsRoute, residentsRoutes } from '../../../data/residentsServices';
 import { departureTimingType, departureType } from '../../../domain/departureType';
@@ -44,6 +44,21 @@ export async function GET(request: NextRequest) {
             boarding: pattern.p[position] === 0 && position < pattern.s.length - 1,
             ...normalAdultFare(routeIndex, stop, pattern.s.at(-1)!) })) }];
       })) }, { headers: { 'Cache-Control': 'public, max-age=3600' } });
+  }
+  if (resource === 'trip-progress') {
+    const index = networkPatterns.findIndex(pattern => pattern.id === p.get('pattern'));
+    const pattern = networkPatterns[index], board = Number(p.get('board')), time = p.get('time');
+    const timestamp = time ? Date.parse(time) : NaN;
+    if (!pattern || networkRoutes[pattern.r][5] !== 'BUS' || !Number.isInteger(board) || board < 0
+      || board >= pattern.s.length - 1 || !Number.isFinite(timestamp)) {
+      return NextResponse.json({ error: 'Choose a valid bus departure.' }, { status: 400 });
+    }
+    const prediction = new Date(timestamp);
+    return NextResponse.json({ data: pattern.s.slice(board).map((stop, offset) => ({
+      position: board + offset, stopId: networkStops[stop][0],
+      time: new Date(timestamp + runMinutesNearPrediction(pattern, board, board + offset, prediction) * 60_000).toISOString(),
+      source: offset === 0 ? 'SELECTED_DEPARTURE' : 'TIMETABLE_ESTIMATE',
+    })) }, { headers: { 'Cache-Control': 'no-store' } });
   }
   if (resource === 'route-shape') {
     const index = networkPatterns.findIndex(pattern => pattern.id === p.get('pattern'));

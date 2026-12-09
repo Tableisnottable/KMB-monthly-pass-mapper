@@ -121,6 +121,18 @@ describe('All-network catalogue', () => {
     expect(payload.data).toEqual([]);
     expect(payload.meta).toMatchObject({ source: 'UNAVAILABLE', gpsAvailable: false });
   });
+  it('projects selected bus-trip times to downstream stops without calling them live', async () => {
+    const pattern = networkPatterns.find(item => item.id === 'td:569')!;
+    const time = '2026-11-19T01:30:00+08:00';
+    const params = new URLSearchParams({ resource: 'trip-progress', pattern: pattern.id, board: '1', time });
+    const { data } = await (await lookup(params.toString())).json();
+    expect(data).toHaveLength(pattern.s.length - 1);
+    expect(data[0]).toMatchObject({ position: 1, stopId: networkStops[pattern.s[1]][0],
+      time: new Date(time).toISOString(), source: 'SELECTED_DEPARTURE' });
+    expect(data.slice(1).every((row: { source: string }) => row.source === 'TIMETABLE_ESTIMATE')).toBe(true);
+    expect(data.every((row: { time: string }, index: number) => !index || Date.parse(row.time) >= Date.parse(data[index - 1].time))).toBe(true);
+    expect((await lookup('resource=trip-progress&pattern=td%3A569&board=99&time=invalid')).status).toBe(400);
+  });
   it('finds departures leaving from the opposite direction at a route terminal', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-13T10:25:00+08:00'));
     const pattern = networkPatterns.find(item => networkRoutes[item.r][1] === 'KMB' && item.s.length === 3 && item.w.length > 0)!;

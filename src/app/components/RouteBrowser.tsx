@@ -8,6 +8,8 @@ import { operatorName } from '../../data/transportOperators';
 import { routeLineColours, routeLineStyles } from './routeColours';
 import { PlannerIcon } from './PlannerIcon';
 import { RouteBusMarkers } from './RouteBusMarkers';
+import type { LiveDeparture } from '../../data/networkTimetable';
+import { hongKongTimeLabel } from '../../engine/journeyTime';
 
 import { routePatternLabel, routeStopLeg, type RoutePattern, type RouteRow } from './routeLookup';
 
@@ -16,6 +18,8 @@ export function RouteBrowser() {
   const [query, setQuery] = useState(''), [matches, setMatches] = useState<RouteRow[]>([]);
   const [route, setRoute] = useState<RouteRow | null>(null), [patterns, setPatterns] = useState<RoutePattern[]>([]);
   const [patternId, setPatternId] = useState(''), [stopIndex, setStopIndex] = useState(0);
+  const [selectedTrip, setSelectedTrip] = useState<{ board: number; departure: LiveDeparture; key: string } | null>(null);
+  const [tripProgress, setTripProgress] = useState<{ position: number; time: string; source: string }[]>([]);
   const [loading, setLoading] = useState(false), [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
   useEffect(() => { const p = new URLSearchParams(window.location.search); setLocale(p.get('lang') === 'en' ? 'en' : 'zh'); setQuery(p.get('q') ?? ''); return () => active.current?.abort(); }, []);
@@ -34,7 +38,7 @@ export function RouteBrowser() {
   }, [query, locale]);
   async function choose(row: RouteRow) {
     active.current?.abort(); const controller = new AbortController(); active.current = controller;
-    setLoading(true); setError(''); setRoute(row); setPatterns([]);
+    setLoading(true); setError(''); setRoute(row); setPatterns([]); setSelectedTrip(null); setTripProgress([]);
     try {
       const response = await transportFetch('/api/network?' + new URLSearchParams({ resource: 'route-map', group: '1', route: row.id, lang: locale }), { signal: controller.signal });
       if (!response.ok) throw new Error();
@@ -43,6 +47,20 @@ export function RouteBrowser() {
     } catch { if (!controller.signal.aborted) setError(copy(locale, '此路線暫無站序資料。', 'Stop details are unavailable for this route.')); }
     finally { if (!controller.signal.aborted) setLoading(false); }
   }
+  useEffect(() => {
+    setTripProgress([]);
+    if (!selectedTrip || !patternId) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({ resource: 'trip-progress', pattern: patternId,
+      board: String(selectedTrip.board), time: selectedTrip.departure.time });
+    transportFetch('/api/network?' + params, { signal: controller.signal, cache: 'no-store' })
+      .then(async response => {
+        if (!response.ok) throw new Error('Trip progress unavailable');
+        const payload = await response.json() as { data: { position: number; time: string; source: string }[] };
+        if (!controller.signal.aborted) setTripProgress(payload.data);
+      }).catch(() => { if (!controller.signal.aborted) setTripProgress([]); });
+    return () => controller.abort();
+  }, [selectedTrip, patternId]);
   const pattern = patterns.find(item => item.id === patternId), stop = pattern?.stops[stopIndex];
   const [primaryColour, secondaryColour] = routeLineColours(route?.operator ?? '', route?.number);
   const leg = route && pattern && stop ? routeStopLeg(route, pattern, stopIndex) : undefined;
@@ -56,9 +74,15 @@ export function RouteBrowser() {
         {!query && <p>{copy(locale, '輸入號碼，查看方向、車站及到站時間。', 'Enter a number for directions, stops and arrivals.')}</p>}
         {!!query && !matches.length && !error && <p>{copy(locale, '暫無相符路線', 'No matching route')}</p>}</div> : <>
         <div className="route-browser-heading"><strong className="route-badge" style={routeBadgeStyle(route.operator, route.number)}>{route.number}</strong><span>{operatorName(route.operator, locale)}</span><button type="button" onClick={() => setRoute(null)}>{copy(locale, '更換', 'Change')}</button></div>
-        <label className="route-direction"><span>{copy(locale, '方向', 'Direction')}</span><select value={patternId} onChange={event => { setPatternId(event.target.value); setStopIndex(0); }}>{patterns.map(item => <option key={item.id} value={item.id}>{routePatternLabel(item, locale)}</option>)}</select></label>
+        <label className="route-direction"><span>{copy(locale, '方向', 'Direction')}</span><select value={patternId} onChange={event => { setPatternId(event.target.value); setStopIndex(0); setSelectedTrip(null); }}>{patterns.map(item => <option key={item.id} value={item.id}>{routePatternLabel(item, locale)}</option>)}</select></label>
         <a className="route-timetable-link" href={'/timetables?' + new URLSearchParams({ route: pattern?.routeId ?? route.id, pattern: patternId, lang: locale,
           ...(stop ? { stop: stop.id, position: String(stopIndex) } : {}) })}>{copy(locale, '全日時間表', 'Full-day timetable')} →</a>
+        {selectedTrip && <div className="route-selected-trip" role="status">
+          <strong>{copy(locale, '已選班次', 'Selected departure')} · {hongKongTimeLabel(selectedTrip.departure.time)}</strong>
+          <span>{selectedTrip.departure.timingType === 'LIVE' ? copy(locale, '營辦商即時預測', 'Operator live prediction') : copy(locale, '時間表班次', 'Timetable departure')}</span>
+          <button type="button" onClick={() => { setSelectedTrip(null); setTripProgress([]); }}>{copy(locale, '清除', 'Clear')}</button>
+          {tripProgress.length > 0 && <small>{copy(locale, '下游站時間以所選班次及時間表車程推算', 'Downstream times are estimated from this departure and published run times')}</small>}
+        </div>}
         <ol className="route-browser-stops" role="list" style={{
           '--stop-line': primaryColour, '--stop-line-secondary': secondaryColour ?? primaryColour,
         } as CSSProperties}>{pattern?.stops.map((item, i) => <li data-stop-index={i} key={item.id + ':' + i}>
@@ -66,6 +90,10 @@ export function RouteBrowser() {
             <span className="route-stop-number">{i + 1}</span>
             <span className="route-stop-details">
               <strong>{item.name}</strong>
+              {tripProgress.find(progress => progress.position === i) && <small className="route-stop-projected-time">
+                {hongKongTimeLabel(tripProgress.find(progress => progress.position === i)!.time)} · {i === selectedTrip?.board
+                  ? copy(locale, '所選班次', 'Selected') : copy(locale, '推算', 'Est.')}
+              </small>}
               {item.boarding && i < pattern.stops.length - 1 && <small>{item.fareStatus === 'UNAVAILABLE'
                 ? copy(locale, '票價待查', 'Fare unavailable')
                 : copy(locale, '車資 ', 'Fare ') + 'HK$' + item.fare.toFixed(1) + (item.fareStatus === 'FULL_FARE' ? copy(locale, ' 上限', ' maximum') : '')}</small>}
@@ -73,7 +101,8 @@ export function RouteBrowser() {
             <PlannerIcon name="chevron" size={16} />
           </button>
           {i === stopIndex && leg && <LegArrivalBoard key={pattern.id + ':' + i} leg={leg} locale={locale} laterConnection={false}
-            routeStop={item.boarding && i < pattern.stops.length - 1 ? 'departure' : 'arrival'} />}
+            routeStop={item.boarding && i < pattern.stops.length - 1 ? 'departure' : 'arrival'}
+            onSelectDeparture={(departure, key) => { setSelectedTrip({ board: i, departure, key }); setTripProgress([]); }} />}
         </li>)}</ol>
       </>}
       {loading && <p role="status">{copy(locale, '載入中…', 'Loading…')}</p>}{error && <p role="alert">{error}</p>}
