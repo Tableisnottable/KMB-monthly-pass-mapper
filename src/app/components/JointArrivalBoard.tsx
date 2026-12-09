@@ -129,9 +129,10 @@ export function JointArrivalBoard({ departures, cancellations = [], operator, ro
               {destination && <small className="arrival-destination">{copy(locale, '往 ', 'To ')}{destination}</small>}
               <TimetableDifference departure={row} locale={locale} compact />
               {arrivalRemark(row.remark) && <span className="joint-arrival-remark">{arrivalRemark(row.remark)}</span>}</span>
-            <span className="departure-choice-wait">
-              {onSelectDeparture && <small>{unreachable ? copy(locale, '趕不及', 'Too early') : chosen ? copy(locale, '✓ 已選', '✓ Selected') : copy(locale, '選這班', 'Select')}</small>}
-            </span>
+            {onSelectDeparture && (unreachable || chosen) && <span className="departure-choice-indicator"
+              aria-label={unreachable ? undefined : copy(locale, '已選班次', 'Selected departure')}>
+              {unreachable ? copy(locale, '趕不及', 'Too early') : '✓'}
+            </span>}
           </>;
           return onSelectDeparture ? <button type="button" role="radio" aria-checked={chosen} disabled={unreachable || selecting}
             className={'departure-choice' + (chosen ? ' is-selected' : '')} key={key} onClick={() => onSelectDeparture(row, key)}

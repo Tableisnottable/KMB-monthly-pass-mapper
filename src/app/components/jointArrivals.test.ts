@@ -45,6 +45,20 @@ describe('Joint operator arrival displays', () => {
     expect(html.match(/disabled=""/g)).toHaveLength(2);
     expect(html).toContain('Too early');
   });
+  it.each(['zh', 'en'] as const)('selects whole departure rows with a checkmark instead of a separate action in %s', locale => {
+    const departure: LiveDeparture = { time: '2026-11-18T02:05:00Z', minutes: 5, operator: 'KMB', scheduleMatch: 'MATCHED' };
+    const html = renderToStaticMarkup(createElement(JointArrivalBoard, {
+      departures: [departure, { ...departure }], operator: 'KMB', locale, onSelectDeparture() {},
+      selectedDepartureKey: departureChoiceKey(departure, 1),
+    }));
+    expect(html.match(/role="radio"/g)).toHaveLength(2);
+    expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
+    expect(html.match(/class="departure-choice-indicator"/g)).toHaveLength(1);
+    expect(html).toContain(locale === 'zh' ? 'aria-label="已選班次"' : 'aria-label="Selected departure"');
+    expect(html).toContain('✓');
+    expect(html).not.toContain('>選這班<');
+    expect(html).not.toContain('>Select<');
+  });
   it('keeps past schedule references collapsed until requested', () => {
     const html = renderToStaticMarkup(createElement(JointArrivalBoard, { departures: [], operator: 'KMB', routeNumber: '38', locale: 'en',
       historyQuery: { route: 'route-38', pattern: 'pattern-38', stop: 'stop-1', board: 0 } }));
@@ -168,7 +182,9 @@ describe('Joint operator arrival displays', () => {
     expect(html.indexOf('Loading past departures')).toBeLessThan(html.indexOf('arrival-now-divider'));
     expect(html.indexOf('arrival-now-divider')).toBeLessThan(html.indexOf('class="departure-choices"'));
     expect(html).not.toContain('More departures');
-    expect(html).toContain('Select');
+    expect(html).not.toContain('>Select<');
+    expect(html).not.toContain('>選這班<');
+    expect(html).not.toContain('departure-choice-wait');
     expect(html).toContain('arrival-board-scroll');
   });
   it('removes stock provider remarks without swallowing useful service messages', () => {
