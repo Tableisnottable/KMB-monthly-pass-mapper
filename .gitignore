@@ -15,3 +15,6 @@ tsconfig.tsbuildinfo
 
 server-*.log
 __pycache__/
+mobile/android/.gradle/
+mobile/android/**/build/
+mobile/android/local.properties

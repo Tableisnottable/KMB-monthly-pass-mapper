@@ -10,6 +10,12 @@ import { navigationDistance, navigationProgress, navigationSteps, type Navigatio
 import { LegArrivalBoard } from './LegArrivalBoard';
 import { JourneyNotificationControl } from './JourneyNotificationControl';
 
+type NativeStatus = 'starting' | 'running' | 'arrived' | 'denied' | 'unavailable' | 'stopped';
+type NativeState = { id: string; index: number; status: NativeStatus; position?: GeolocationPosition };
+type NavigationBridge = { postMessage(message: string): void; onmessage: ((event: MessageEvent<string>) => void) | null };
+const nativeBridge = () => typeof window === 'undefined' ? undefined
+  : (window as Window & { TransitCompassNavigation?: NavigationBridge }).TransitCompassNavigation;
+
 export function JourneyNavigation({ route, places, locale, onStop, onPosition, onMap, onReplan }: {
   route: ScoredRoute; places: JourneyLocations; locale: PlannerLocale; onStop: () => void;
   onPosition: (position: GeolocationPosition | null) => void;
@@ -20,7 +26,16 @@ export function JourneyNavigation({ route, places, locale, onStop, onPosition, o
   const [stepIndex, setStep] = useState(0), [clock, setClock] = useState(Date.now);
   const current = steps[stepIndex], leg = current ? route.legs[current.legIndex] : undefined;
   const arrival = current?.kind === 'arrive';
-  const gps = useLiveLocation(Boolean(current && !arrival));
+  const bridge = nativeBridge();
+  const [native, setNative] = useState<NativeState | null>(null);
+  const activeSession = useRef<string | null>(null);
+  const stopNavigation = useRef(onStop);
+  stopNavigation.current = onStop;
+  const nativeUnavailable = native?.status === 'unavailable';
+  const useNative = Boolean(bridge && !nativeUnavailable);
+  const browserGps = useLiveLocation(Boolean(current && !arrival && !useNative));
+  const position = useNative ? native?.position ?? null : browserGps.position;
+  const gpsStatus = useNative ? native?.status === 'running' && position ? 'live' : native?.status ?? 'starting' : browserGps.status;
   const [loaded, setLoaded] = useState(false);
   const proximity = useRef<NavigationEvidence | null>(null);
   const replanRequest = useRef<AbortController | null>(null);
@@ -36,23 +51,62 @@ export function JourneyNavigation({ route, places, locale, onStop, onPosition, o
     setLoaded(true);
   }, [storageKey]);
   useEffect(() => { if (loaded) try { sessionStorage.setItem(storageKey, JSON.stringify({ step: stepIndex, updated: Date.now() })); } catch {} }, [loaded, stepIndex, storageKey]);
-  useEffect(() => { onPosition(gps.position); }, [gps.position, onPosition]);
+  useEffect(() => { onPosition(position); }, [position, onPosition]);
   useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 1000); return () => clearInterval(timer); }, []);
-  const freshPosition = gps.status === 'live' && gps.position && clock - gps.position.timestamp <= 30_000 ? gps.position : null;
+  const freshPosition = gpsStatus === 'live' && position && clock - position.timestamp <= 30_000 ? position : null;
   const distance = current ? navigationDistance(freshPosition?.coords ?? null, current.to) : undefined;
   useEffect(() => {
-    if (!loaded || replanning || !current || gps.status !== 'live' || !gps.position) { proximity.current = null; return; }
-    const progress = navigationProgress(current, leg, gps.position, proximity.current, Date.now());
+    if (useNative || !loaded || replanning || !current || browserGps.status !== 'live' || !browserGps.position) { proximity.current = null; return; }
+    const progress = navigationProgress(current, leg, browserGps.position, proximity.current, Date.now());
     proximity.current = progress.evidence;
     if (progress.advance) {
       setStep(index => Math.min(index + 1, steps.length - 1)); proximity.current = null;
     }
-  }, [current, leg, stepIndex, gps.position, gps.status, steps.length, replanning, loaded]);
+  }, [useNative, current, leg, stepIndex, browserGps.position, browserGps.status, steps.length, replanning, loaded]);
   const title = (step: NavigationStep) => step.kind === 'walk' ? copy(locale, '步行至 ', 'Walk to ') + step.to.name
     : step.kind === 'board' ? copy(locale, '在此上車：', 'Board at ') + step.from.name
     : step.kind === 'ride' ? copy(locale, '乘車至 ', 'Ride to ') + step.to.name
     : step.kind === 'alight' ? copy(locale, '在此下車：', 'Alight at ') + step.to.name
     : copy(locale, '已到達 ', 'Arrived at ') + step.to.name;
+  useEffect(() => {
+    if (!bridge || !loaded || !current || arrival) return;
+    const id = crypto.randomUUID();
+    activeSession.current = id;
+    const sync = () => bridge.postMessage(JSON.stringify({ action: 'sync' }));
+    bridge.onmessage = event => {
+      try {
+        const update = JSON.parse(event.data) as NativeState;
+        if (update.id !== id || !Number.isInteger(update.index) || update.index < 0 || update.index >= steps.length) return;
+        setNative(update);
+        if (update.status === 'stopped') {
+          try { sessionStorage.removeItem(storageKey); } catch { /* Storage is optional. */ }
+          stopNavigation.current();
+        } else if (update.status === 'starting' || update.status === 'running' || update.status === 'arrived') setStep(update.index);
+      } catch { /* Keep manual navigation available. */ }
+    };
+    const point = (stop: NavigationStep['to'] | undefined) => stop ? { lat: stop.lat, lng: stop.lng } : undefined;
+    bridge.postMessage(JSON.stringify({ action: 'start', session: {
+      id, index: stepIndex, english: locale === 'en', steps: steps.map(step => ({
+        kind: step.kind, title: title(step), target: point(step.to),
+        rideDestination: step.kind === 'board' ? point(route.legs[step.legIndex]?.destinationStop) : undefined,
+      })),
+    } }));
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      bridge.onmessage = null;
+      bridge.postMessage(JSON.stringify({ action: 'stop', id }));
+      activeSession.current = null;
+    };
+    // The OS owns the step index after starting. Step and GPS updates must not restart the service.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bridge, loaded, steps, locale]);
+  function changeStep(delta: number) {
+    const next = Math.max(0, Math.min(stepIndex + delta, steps.length - 1));
+    if (bridge && activeSession.current && (!native || native.status === 'starting' || native.status === 'running')) {
+      bridge.postMessage(JSON.stringify({ action: 'move', id: activeSession.current, index: next, expected: stepIndex }));
+    } else setStep(next);
+  }
   const action = current?.kind === 'board' ? copy(locale, '我已上車', 'I’m on board')
     : current?.kind === 'ride' ? copy(locale, '已到下車站', 'Reached my stop')
     : current?.kind === 'alight' ? copy(locale, '我已下車', 'I’ve alighted') : copy(locale, '已到這裡', 'I’m here');
@@ -61,8 +115,7 @@ export function JourneyNavigation({ route, places, locale, onStop, onPosition, o
   function end() { replanRequest.current?.abort(); clearProgress(); onStop(); }
   async function findAlternatives() {
     if (!current || replanRequest.current) return;
-    if (gps.status !== 'live' || !gps.position || Date.now() - gps.position.timestamp > 30_000
-      || navigationDistance(gps.position.coords, current.to) === undefined) {
+    if (!freshPosition || navigationDistance(freshPosition.coords, current.to) === undefined) {
       setReplanMessage(copy(locale, '等 GPS 準確定位後再試。', 'Wait for an accurate GPS fix, then try again.'));
       return;
     }
@@ -71,7 +124,7 @@ export function JourneyNavigation({ route, places, locale, onStop, onPosition, o
     setReplanning(true);
     setReplanMessage('');
     try {
-      const found = await onReplan(gps.position, current, controller.signal);
+      const found = await onReplan(freshPosition, current, controller.signal);
       if (found) clearProgress();
       else if (!controller.signal.aborted) setReplanMessage(copy(locale, '暫時搵唔到新路線。', 'No alternative found right now.'));
     } catch (error) {
@@ -98,15 +151,15 @@ export function JourneyNavigation({ route, places, locale, onStop, onPosition, o
     </div></div>}
     <div className="navigation-timing"><span>{copy(locale, '預計到達 ', 'Arrive ')}{Number.isFinite(arrivalTime) ? hongKongTimeLabel(route.arrivalTime!) : '—'}</span>
       <strong>{Number.isFinite(arrivalTime) ? Math.max(0, Math.ceil((arrivalTime - clock) / 60000)) + ' min' : '—'}</strong></div>
-    {!arrival && <p role="status">{distance !== undefined ? copy(locale, 'GPS 自動更新', 'GPS auto progress') : gps.status === 'denied' ? copy(locale, '請允許定位，或按下一步繼續', 'Allow location, or continue using the buttons')
-      : gps.status === 'paused' ? copy(locale, 'GPS 已暫停', 'GPS paused') : gps.status === 'unavailable' ? copy(locale, 'GPS 暫不可用，可手動繼續', 'GPS unavailable · continue manually') : copy(locale, '正在等候準確定位…', 'Waiting for an accurate location…')}</p>}
-    {!arrival ? <div className="navigation-step-actions"><button type="button" disabled={!stepIndex || replanning} onClick={() => setStep(index => Math.max(0, index - 1))}>{copy(locale, '上一步', 'Back')}</button><button type="button" className="navigation-next" disabled={replanning} onClick={() => setStep(index => Math.min(index + 1, steps.length - 1))}>{action}<PlannerIcon name="arrow" size={18} /></button></div>
+    {!arrival && <p role="status">{distance !== undefined ? copy(locale, 'GPS 自動更新', 'GPS auto progress') : gpsStatus === 'denied' ? copy(locale, '請允許定位，或按下一步繼續', 'Allow location, or continue using the buttons')
+      : gpsStatus === 'paused' || gpsStatus === 'stopped' ? copy(locale, 'GPS 已暫停', 'GPS paused') : gpsStatus === 'unavailable' ? copy(locale, 'GPS 暫不可用，可手動繼續', 'GPS unavailable · continue manually') : copy(locale, '正在等候準確定位…', 'Waiting for an accurate location…')}</p>}
+    {!arrival ? <div className="navigation-step-actions"><button type="button" disabled={!stepIndex || replanning || gpsStatus === 'starting'} onClick={() => changeStep(-1)}>{copy(locale, '上一步', 'Back')}</button><button type="button" className="navigation-next" disabled={replanning || gpsStatus === 'starting'} onClick={() => changeStep(1)}>{action}<PlannerIcon name="arrow" size={18} /></button></div>
       : <button type="button" className="navigation-next" onClick={end}>{copy(locale, '完成行程', 'Finish journey')}</button>}
     {!arrival && <button className="navigation-replan" type="button" disabled={replanning} onClick={() => void findAlternatives()}>
       <PlannerIcon name="swap" size={17} />{replanning ? copy(locale, '正在重新規劃…', 'Finding alternatives…') : copy(locale, '從目前位置重新規劃', 'Replan from my location')}
     </button>}
     {replanMessage && <p role="status">{replanMessage}</p>}
-    {(current?.kind === 'board' || current?.kind === 'walk') && leg && leg.mode !== 'WALK' && leg.networkPatternId &&
+    {!bridge && (current?.kind === 'board' || current?.kind === 'walk') && leg && leg.mode !== 'WALK' && leg.networkPatternId &&
       <details className="journey-notification-settings" key={'notifications:' + leg.id}><summary>{copy(locale, '背景到站通知', 'Background arrival alerts')}</summary>
         <JourneyNotificationControl leg={leg} locale={locale} />
       </details>}
