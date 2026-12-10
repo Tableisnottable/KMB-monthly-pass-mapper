@@ -9,6 +9,10 @@ import { useLiveLocation } from './useLiveLocation';
 import { navigationDistance, navigationProgress, navigationSteps, type NavigationEvidence, type NavigationStep } from '../../domain/navigationSteps';
 import { LegArrivalBoard } from './LegArrivalBoard';
 import { JourneyNotificationControl } from './JourneyNotificationControl';
+import { transportFetch } from '../../browser/transportClient';
+import type { TrafficFeed } from '../../data/trafficAlerts';
+import { navigationTrafficNotice } from '../../domain/navigationTraffic';
+import { useAutoRefresh } from './useAutoRefresh';
 
 type NativeStatus = 'starting' | 'running' | 'arrived' | 'denied' | 'unavailable' | 'stopped';
 type NativeState = { id: string; index: number; status: NativeStatus; position?: GeolocationPosition };
@@ -41,6 +45,21 @@ export function JourneyNavigation({ route, places, locale, onStop, onPosition, o
   const replanRequest = useRef<AbortController | null>(null);
   const [replanning, setReplanning] = useState(false);
   const [replanMessage, setReplanMessage] = useState('');
+  const [traffic, setTraffic] = useState<TrafficFeed | null>(null);
+  const firstRemainingLeg = current ? current.legIndex + (current.kind === 'alight' ? 1 : 0) : 0;
+  const trafficEnabled = Boolean(current && !arrival && route.legs.slice(firstRemainingLeg).some(leg => leg.mode === 'BUS'));
+  useAutoRefresh(trafficEnabled ? 'go-hk-traffic' : '', async signal => {
+    const response = await transportFetch('/api/updates', { signal, cache: 'no-store' });
+    if (!response.ok) throw new Error('Traffic notices unavailable');
+    const result = await response.json() as TrafficFeed;
+    if (!signal.aborted) setTraffic(result);
+    if (result.meta.status !== 'AVAILABLE') throw new Error('Traffic notices unavailable');
+  }, 60_000);
+  const trafficAlert = useMemo(() => {
+    const age = clock - Date.parse(traffic?.meta.fetchedAt ?? '');
+    return trafficEnabled && traffic?.meta.status === 'AVAILABLE' && age >= -5000 && age <= 150_000
+      ? navigationTrafficNotice(traffic.data, route.legs.slice(firstRemainingLeg), clock) : undefined;
+  }, [trafficEnabled, traffic, firstRemainingLeg, route.legs, clock]);
   useEffect(() => () => replanRequest.current?.abort(), []);
   const storageKey = 'compass-go-step:' + route.id;
   useEffect(() => {
@@ -154,6 +173,11 @@ export function JourneyNavigation({ route, places, locale, onStop, onPosition, o
       : gpsStatus === 'paused' || gpsStatus === 'stopped' ? copy(locale, 'GPS 已暫停', 'GPS paused') : gpsStatus === 'unavailable' ? copy(locale, 'GPS 暫不可用，可手動繼續', 'GPS unavailable · continue manually') : copy(locale, '正在等候準確定位…', 'Waiting for an accurate location…')}</p>}
     {!arrival ? <div className="navigation-step-actions"><button type="button" disabled={!stepIndex || replanning || gpsStatus === 'starting'} onClick={() => changeStep(-1)}>{copy(locale, '上一步', 'Back')}</button><button type="button" className="navigation-next" disabled={replanning || gpsStatus === 'starting'} onClick={() => changeStep(1)}>{action}<PlannerIcon name="arrow" size={18} /></button></div>
       : <button type="button" className="navigation-next" onClick={end}>{copy(locale, '完成行程', 'Finish journey')}</button>}
+    {trafficAlert && <details className="navigation-traffic">
+      <summary>{copy(locale, '沿途巴士有交通消息', 'Traffic notice for your bus route')}</summary>
+      <p>{locale === 'en' ? trafficAlert.textEn || trafficAlert.textTc : trafficAlert.textTc || trafficAlert.textEn}</p>
+      <a href={trafficAlert.sourceUrl} target="_blank" rel="noreferrer">{copy(locale, '運輸署消息', 'Transport Department notice')} ↗</a>
+    </details>}
     {!arrival && <button className="navigation-replan" type="button" disabled={replanning} onClick={() => void findAlternatives()}>
       <PlannerIcon name="swap" size={17} />{replanning ? copy(locale, '正在重新規劃…', 'Finding alternatives…') : copy(locale, '從目前位置重新規劃', 'Replan from my location')}
     </button>}

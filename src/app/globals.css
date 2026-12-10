@@ -888,6 +888,10 @@ button.departure-choice:hover { background: #e5edf3; }
 .navigation-step-actions .navigation-next { flex: 1; background: #238449; color: #fff; border: 0; border-radius: 10px; margin: 0; padding: 12px; }
 .navigation-replan { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-bottom: 10px; padding: 0 12px; border-radius: 9px; background: #e9f4ef; color: #205947; font-size: 13px; font-weight: 700; }
 .navigation-replan:disabled { opacity: .65; }
+.navigation-traffic { padding: 10px 12px; margin-bottom: 8px; border-radius: 9px; background: #fff4d9; color: #633a05; font-size: 13px; }
+.navigation-traffic summary { cursor: pointer; font-weight: 700; }
+.navigation-traffic p { white-space: pre-line; }
+.navigation-traffic a { text-decoration: underline; }
 .navigation-alternatives { display: grid; gap: 10px; padding: 0 16px 16px; }
 .navigation-alternatives h2 { margin: 0; font-size: 16px; }
 .navigation-alternatives > button { justify-self: start; }
