@@ -35,11 +35,11 @@ The world and country pages let you explore mapped roads and transport features.
 
 Live arrival predictions, published schedules and calculated estimates are different kinds of information. The app labels schedule-based results so they are not mistaken for live observations.
 
-On the Hong Kong route page, **Show buses** links fresh operator predictions across consecutive stops to estimate bus positions along the route. It starts switched off. Supported KMB, Long Win and Citybus services need matching stop sequences, directions and destinations, with at least two linked stop predictions. Markers use company colours and show the next stop. Positions are ETA-based estimates. Macau vehicle markers use locations supplied by the public feed.
+The Hong Kong route page automatically links fresh operator predictions across consecutive stops to display available estimated bus positions along the route. Supported KMB, Long Win and Citybus services need matching stop sequences, directions and destinations, with at least two linked stop predictions. Markers use company colours and show the next stop. Positions are ETA-based estimates. Macau vehicle markers use locations supplied by the public feed.
 
 Coverage, fares and update times vary by operator and region. Check the linked operator or government source for service changes and final fare details. A missing live prediction does not by itself mean a service is cancelled.
 
-即時到站預測、已公布時間表及推算結果會分別標示。香港查路線頁的「顯示巴士」預設關閉，開啟後會核對九巴、龍運及城巴的站序、方向和終點，連接至少兩站的新鮮即時預測，沿路線線形推算巴士位置。標記採用公司顏色，並顯示下一站。位置屬到站時間推算。澳門標記使用公開資料提供的車輛位置。
+即時到站預測、已公布時間表及推算結果會分別標示。香港查路線頁會自動核對九巴、龍運及城巴的站序、方向和終點，連接至少兩站的新鮮即時預測，沿路線線形顯示可取得的巴士推算位置。標記採用公司顏色，並顯示下一站。位置屬到站時間推算。澳門標記使用公開資料提供的車輛位置。
 
 在「查路線」輸入號碼、選擇方向，再點選整行班次，便可查看各下游站的預計時間。所選班次以綠色及勾號標示。未來班次預設全部列出，可在列表內捲動。電腦版頂部的「手機預覽」可切換至 390 像素闊的手機排版。
 

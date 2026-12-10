@@ -16,16 +16,14 @@ export function RouteBusMarkers({ map, patternId, stops, paths, operator, number
   map: Leaflet.Map; patternId: string; stops: MapStop[]; paths?: Coordinate[][];
   operator: string; number: string; locale: PlannerLocale; onStop: (index: number) => void;
 }) {
-  const [enabled, setEnabled] = useState(false);
   const [buses, setBuses] = useState<EstimatedBus[]>([]);
   const [receivedAt, setReceivedAt] = useState(0);
   const [observedAt, setObservedAt] = useState(0);
   const [clock, setClock] = useState(Date.now);
   const markers = useRef(new Map<string, Leaflet.Marker>());
-  const control = useRef<HTMLElement>(null);
   const callback = useRef(onStop); callback.current = onStop;
   const track = useMemo(() => paths ? buildBusTrack(paths, stops.map(stop => [stop.lat, stop.lng])) : null, [paths, stops]);
-  const polling = useAutoRefresh(enabled ? patternId : '', async signal => {
+  useAutoRefresh(patternId, async signal => {
     const response = await transportFetch('/api/network?' + new URLSearchParams({ resource: 'route-vehicles', pattern: patternId }), { signal, cache: 'no-store' });
     if (!response.ok) throw new Error('Bus ETA estimates unavailable');
     const payload = await response.json() as { data: EstimatedBus[]; meta: { source: string; observedAt: string | null; fetchedAt: string } };
@@ -37,25 +35,22 @@ export function RouteBusMarkers({ map, patternId, stops, paths, operator, number
       setBuses(valid ? payload.data : []); setObservedAt(valid ? observation : 0);
       setReceivedAt(valid ? fetched : Date.now()); setClock(Date.now());
     }
-  }, operator.includes('CTB') ? 60_000 : 30_000);
+  }, operator.includes('CTB') ? 60_000 : 30_000, true);
   useEffect(() => {
-    if (!enabled) return;
     const timer = window.setInterval(() => { if (document.visibilityState !== 'hidden') setClock(Date.now()); }, 5000);
     return () => window.clearInterval(timer);
-  }, [enabled]);
+  }, []);
   useEffect(() => {
-    let disposed = false;
-    import('leaflet').then(L => { if (!disposed && control.current) L.DomEvent.disableClickPropagation(control.current); });
     const current = markers.current;
-    return () => { disposed = true; current.forEach(marker => marker.remove()); current.clear(); };
+    return () => { current.forEach(marker => marker.remove()); current.clear(); };
   }, [map]);
 
-  const positions = useMemo(() => enabled && track && clock - observedAt <= 120_000 ? buses.flatMap(bus => {
+  const positions = useMemo(() => track && clock - observedAt <= 120_000 ? buses.flatMap(bus => {
     const elapsed = Math.max(0, (clock - receivedAt) / 60_000);
     const position = advanceEstimatedBus(bus, elapsed);
     const point = estimatedBusPoint(position, track);
     return point ? [{ bus, point, minutesToNextStop: Math.max(0, bus.minutesToNextStop - elapsed) }] : [];
-  }) : [], [enabled, track, buses, clock, receivedAt, observedAt]);
+  }) : [], [track, buses, clock, receivedAt, observedAt]);
 
   useEffect(() => {
     let disposed = false;
@@ -94,13 +89,5 @@ export function RouteBusMarkers({ map, patternId, stops, paths, operator, number
     return () => { disposed = true; };
   }, [map, positions, operator, number, stops, locale]);
 
-  return <aside ref={control} className="route-bus-control" aria-label={copy(locale, '巴士位置', 'Bus positions')}>
-    <label><input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />{copy(locale, '顯示巴士', 'Show buses')}</label>
-    {enabled && <small role="status">{polling.failed ? copy(locale, '即時到站暫不可用', 'Live arrivals unavailable')
-      : !paths ? copy(locale, '載入路線…', 'Loading route…') : !track ? copy(locale, '路線位置暫不可用', 'Route positions unavailable')
-      : polling.loading && !receivedAt ? copy(locale, '載入即時到站…', 'Loading live arrivals…')
-      : positions.length ? copy(locale, `${positions.length} 輛 · 到站推算`, `${positions.length} buses · ETA estimates`)
-      : copy(locale, '暫無可連接的沿線預測', 'No linkable stop predictions right now')}
-      <span>{copy(locale, '推算位置，並非 GPS', 'Estimated position, not GPS')}</span></small>}
-  </aside>;
+  return null;
 }

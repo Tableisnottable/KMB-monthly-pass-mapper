@@ -2,16 +2,18 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { RouteBusMarkers } from './RouteBusMarkers';
+import { useAutoRefresh } from './useAutoRefresh';
 
-describe('Route bus map controls', () => {
-  it('keeps unverified vehicle markers off until the user requests them', () => {
+vi.mock('./useAutoRefresh', () => ({ useAutoRefresh: vi.fn() }));
+
+describe('Automatic route bus map markers', () => {
+  it.each([['KMB', 30_000], ['KMB+CTB', 60_000]])('automatically loads %s buses without a floating switch', (operator, interval) => {
+    vi.mocked(useAutoRefresh).mockClear();
     const html = renderToStaticMarkup(createElement(RouteBusMarkers, {
-      map: {} as never, patternId: 'td:1', stops: [], operator: 'KMB', number: '1', locale: 'en', onStop: vi.fn(),
+      map: {} as never, patternId: 'td:1', stops: [], operator, number: '1', locale: 'en', onStop: vi.fn(),
     }));
 
-    expect(html).toContain('Show buses');
-    expect(html).toContain('type="checkbox"');
-    expect(html).not.toContain('checked=""');
-    expect(html).not.toContain('Not live GPS');
+    expect(html).toBe('');
+    expect(useAutoRefresh).toHaveBeenCalledWith('td:1', expect.any(Function), interval, true);
   });
 });
