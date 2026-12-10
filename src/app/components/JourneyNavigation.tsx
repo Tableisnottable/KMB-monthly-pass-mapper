@@ -125,8 +125,7 @@ export function JourneyNavigation({ route, places, locale, onStop, onPosition, o
     setReplanMessage('');
     try {
       const found = await onReplan(freshPosition, current, controller.signal);
-      if (found) clearProgress();
-      else if (!controller.signal.aborted) setReplanMessage(copy(locale, '暫時搵唔到新路線。', 'No alternative found right now.'));
+      if (!found && !controller.signal.aborted) setReplanMessage(copy(locale, '暫時搵唔到新路線。', 'No alternative found right now.'));
     } catch (error) {
       if (!controller.signal.aborted) setReplanMessage(error instanceof Error ? error.message : copy(locale, '重新規劃失敗。', 'Could not replan.'));
     } finally {

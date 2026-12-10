@@ -19,7 +19,7 @@ describe('Journey card live countdown', () => {
     }] }]);
     const html = renderToStaticMarkup(createElement(PlannerBoard, {
       routes, searchPanel: null, endpoints: null, places: { origin: null, destination: null },
-      onMapPick() {}, mapPickField: null, onCancelMapPick() {}, onReplan: async () => false,
+      onMapPick() {}, mapPickField: null, onCancelMapPick() {}, onReplan: async () => null,
       locale: 'zh', fareProfile: 'adult', preferences: DEFAULT_PREFERENCES,
       time: { mode: 'now', value: '' }, weights: DEFAULT_WEIGHTS, comparisons: defaultComparisons(),
     }));

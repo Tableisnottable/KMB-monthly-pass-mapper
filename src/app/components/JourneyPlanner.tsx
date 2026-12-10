@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ScoredRoute } from '../../engine/UpgradedScoringEngine';
 import type { PlaceResult } from './PlaceAutocomplete';
 import { JourneyPlaceSearch } from './JourneyPlaceSearch';
-import { PlannerBoard } from './PlannerBoard';
+import { PlannerBoard, type NavigationAlternatives } from './PlannerBoard';
 import { PlannerIcon } from './PlannerIcon';
 import { RegionSwitcher } from './RegionSwitcher';
 import { LiveTransitSearch } from './LiveTransitSearch';
@@ -205,12 +205,12 @@ export function JourneyPlanner({ initialRoutes, locale = 'zh' }: { initialRoutes
     }
   }
 
-  async function replanFromPosition(position: GeolocationPosition, destination: PlaceResult, vias: PlaceResult[], signal: AbortSignal) {
+  async function replanFromPosition(position: GeolocationPosition, destination: PlaceResult, vias: PlaceResult[], signal: AbortSignal): Promise<NavigationAlternatives | null> {
     const { latitude: lat, longitude: lng } = position.coords;
     if (!withinRoutingArea(lat, lng)) throw new Error(copy(locale, '目前位置超出規劃範圍。', 'Your current location is outside the routing area.'));
     const origin: PlaceResult = { id: 'current-location', name: copy(locale, '我的位置', 'My location'), address: '', lat, lng, type: 'location', googleMapsUrl: '' };
     const now = { mode: 'now', value: '' } as const;
-    if (signal.aborted) return false;
+    if (signal.aborted) return null;
     activeSearch.current?.abort();
     const controller = new AbortController();
     activeSearch.current = controller;
@@ -218,25 +218,33 @@ export function JourneyPlanner({ initialRoutes, locale = 'zh' }: { initialRoutes
     setSearching(false);
     const cancel = () => controller.abort();
     signal.addEventListener('abort', cancel, { once: true });
+    const timeout = window.setTimeout(cancel, 60_000);
     try {
       const params = journeyQuery(origin, destination, vias, now, { companies, transport, comparisons, preferences, changeMinutes, weights, limits });
       const response = await fetch('/api/journey?' + params, { cache: 'no-store', signal: controller.signal });
       if (!response.ok) throw new Error(copy(locale, '重新規劃失敗，請再試。', 'Could not replan. Try again.'));
       const payload = await response.json() as { data?: ScoredRoute[]; meta?: JourneyMeta };
-      if (controller.signal.aborted || activeSearch.current !== controller) return false;
+      if (controller.signal.aborted || activeSearch.current !== controller) return null;
       const matchingRoutes = payload.data?.filter(route => journeyMatchesEndpoints(route, origin, destination)) ?? [];
-      if (!matchingRoutes.some(route => !route.legs.some(leg => leg.serviceEnded))) return false;
+      const available = matchingRoutes.filter(route => !route.legs.some(leg => leg.serviceEnded));
+      if (!available.length) return null;
       const next = { origin, destination, vias };
-      setPlaces(next);
-      setEndpoints(next);
-      setViaKeys(vias.map(() => 'via-' + nextViaKey.current++));
-      setTime(now);
-      setRoutes(matchingRoutes);
-      setMeta(payload.meta ?? null);
-      setError(null);
-      setSearched(true);
-      return true;
+      return { places: next, routes: available, apply: () => {
+        setPlaces(next);
+        setEndpoints(next);
+        setViaKeys(vias.map(() => 'via-' + nextViaKey.current++));
+        setTime(now);
+        setRoutes(matchingRoutes);
+        setMeta(payload.meta ?? null);
+        setError(null);
+        setSearched(true);
+      } };
+    } catch (error) {
+      if (signal.aborted || activeSearch.current !== controller) return null;
+      if (controller.signal.aborted) throw new Error(copy(locale, '重新規劃逾時，請再試。', 'Replanning timed out. Try again.'));
+      throw error;
     } finally {
+      window.clearTimeout(timeout);
       signal.removeEventListener('abort', cancel);
       if (activeSearch.current === controller) activeSearch.current = null;
     }

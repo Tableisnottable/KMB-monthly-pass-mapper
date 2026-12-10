@@ -30,6 +30,11 @@ import { comparisonTypes, type ComparisonPreferences } from '../../domain/transp
 const FareProfileContext = createContext<FareProfile>('adult');
 const FareLabelContext = createContext<string | undefined>(undefined);
 
+type JourneyEndpointsValue = { origin: PlaceResult; destination: PlaceResult; vias?: PlaceResult[] };
+export type NavigationAlternatives = { places: JourneyEndpointsValue; routes: ScoredRoute[]; apply: () => void };
+const endpointKey = (points: JourneyEndpointsValue | null) => points
+  ? JSON.stringify([points.origin.lat, points.origin.lng, points.destination.lat, points.destination.lng, points.vias?.map(place => [place.lat, place.lng])]) : '';
+
 function WalkTime({ routes, locale }: { routes: ScoredRoute[]; locale: PlannerLocale }) {
   const times = routes.map(totalWalkMinutes), min = Math.min(...times), max = Math.max(...times);
   return <span className="journey-walk-time"><PlannerIcon name="walk" size={16} />{copy(locale, '步行 ', 'Walk ')}{min}{max !== min ? '–' + max : ''} {copy(locale, '分鐘', 'min')}</span>;
@@ -122,12 +127,12 @@ export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, end
   routes: ScoredRoute[];
   searchPanel: ReactNode;
   emptyHint?: string;
-  endpoints: { origin: PlaceResult; destination: PlaceResult; vias?: PlaceResult[] } | null;
+  endpoints: JourneyEndpointsValue | null;
   places: JourneyLocations;
   onMapPick: (lat: number, lng: number, target?: MapPickTarget, label?: MapPickLabel) => void;
   mapPickField: JourneyField | null;
   onCancelMapPick: () => void;
-  onReplan: (position: GeolocationPosition, destination: PlaceResult, vias: PlaceResult[], signal: AbortSignal) => Promise<boolean>;
+  onReplan: (position: GeolocationPosition, destination: PlaceResult, vias: PlaceResult[], signal: AbortSignal) => Promise<NavigationAlternatives | null>;
   locale?: PlannerLocale;
   fareProfile: FareProfile;
   selectedFareLabel?: string;
@@ -145,15 +150,21 @@ export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, end
   useEffect(() => () => selectionRequest.current?.abort(), []);
   const routes = sourceRoutes.map(route => overrides[route.id] ?? route);
   const [selectedId, setSelectedId] = useState('');
-  const [navigation, setNavigation] = useState<{ route: ScoredRoute; places: JourneyLocations; viewKey: string } | null>(null);
+  const [navigation, setNavigation] = useState<{ route: ScoredRoute; places: JourneyLocations; viewKey: string; trip: number } | null>(null);
+  const [alternatives, setAlternatives] = useState<{ trip: number; result: NavigationAlternatives } | null>(null);
+  const tripSequence = useRef(0);
   const [navigationPosition, setNavigationPosition] = useState<GeolocationPosition | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const [viewLoaded, setViewLoaded] = useState(false);
   const viewRestored = useRef(false);
-  const viewKey = endpoints ? JSON.stringify([endpoints.origin.lat, endpoints.origin.lng, endpoints.destination.lat, endpoints.destination.lng, endpoints.vias?.map(place => [place.lat, place.lng])]) : '';
+  const viewKey = endpointKey(endpoints);
   const activeNavigation = navigation?.viewKey === viewKey ? navigation : null;
+  const activeAlternatives = activeNavigation && alternatives?.trip === activeNavigation.trip ? alternatives.result : null;
   const navigating = activeNavigation !== null;
-  useEffect(() => { setNavigation(null); setNavigationPosition(null); }, [viewKey]);
+  useEffect(() => {
+    setNavigation(current => current?.viewKey === viewKey ? current : null);
+    setNavigationPosition(null);
+  }, [viewKey]);
   useEffect(() => {
     if (!viewKey || !sourceRoutes.length || viewRestored.current) return;
     viewRestored.current = true;
@@ -227,7 +238,8 @@ export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, end
     setSelectedId(route.id);
   }
   function startNavigation(route: ScoredRoute) {
-    setNavigation({ route, places: mapPlaces, viewKey });
+    setAlternatives(null);
+    setNavigation({ route, places: mapPlaces, viewKey, trip: ++tripSequence.current });
     setShowMap(false);
     sidebar.current?.scrollTo({ top: 0 });
   }
@@ -238,6 +250,7 @@ export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, end
       setShowDetails(false);
     }
     setNavigation(null);
+    setAlternatives(null);
     setNavigationPosition(null);
     setShowMap(false);
   }
@@ -250,20 +263,37 @@ export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, end
       return !!place && (!marker || marker.legIndex > step.legIndex ||
         (marker.legIndex === step.legIndex && step.viaIndex !== undefined && index >= step.viaIndex));
     });
-    const found = await onReplan(position, destination, vias, signal);
-    if (found && !signal.aborted) {
-      setNavigation(null);
-      setNavigationPosition(null);
-      setShowDetails(false);
-      setShowMap(false);
-      sidebar.current?.scrollTo({ top: 0 });
-    }
-    return found;
+    setAlternatives(null);
+    const result = await onReplan(position, destination, vias, signal);
+    if (!result || signal.aborted) return false;
+    setAlternatives({ trip: activeNavigation.trip, result });
+    return true;
+  }
+  function switchNavigation(route: ScoredRoute) {
+    if (!activeNavigation || !activeAlternatives) return;
+    try {
+      sessionStorage.removeItem('compass-go-step:' + activeNavigation.route.id);
+      sessionStorage.removeItem('compass-go-step:' + route.id);
+    } catch { /* Storage is optional. */ }
+    const { places: next, apply } = activeAlternatives;
+    apply();
+    setAlternatives(null);
+    setNavigation({ route, places: next, viewKey: endpointKey(next), trip: ++tripSequence.current });
+    setSelectedId(route.id);
+    setShowDetails(true);
+    setShowMap(false);
+    sidebar.current?.scrollTo({ top: 0 });
   }
   return <FareProfileContext.Provider value={fareProfile}><FareLabelContext.Provider value={selectedFareLabel}><div className={'planner-layout' + (navigating ? ' is-navigating' : '')}>{searchPanel}<div className={'planner-workspace' + (showMap ? ' map-visible' : '')}>
     <div className="planner-sidebar-scroll" ref={sidebar}>
-      {activeNavigation && <JourneyNavigation key={activeNavigation.route.id} route={activeNavigation.route} places={activeNavigation.places}
+      {activeNavigation && <JourneyNavigation key={activeNavigation.trip} route={activeNavigation.route} places={activeNavigation.places}
         locale={locale} onStop={stopNavigation} onPosition={setNavigationPosition} onMap={() => setShowMap(true)} onReplan={replan} />}
+      {activeAlternatives && <section className="navigation-alternatives" aria-labelledby="navigation-alternatives-heading">
+        <h2 id="navigation-alternatives-heading">{copy(locale, '改行另一條路線', 'Switch routes')}</h2>
+        <div className="route-list">{activeAlternatives.routes.slice(0, 5).map(route =>
+          <JourneyRow key={route.id} route={route} locale={locale} onSelect={() => switchNavigation(route)} />)}</div>
+        <button type="button" className="navigation-replan" onClick={() => setAlternatives(null)}>{copy(locale, '繼續原有路線', 'Keep current route')}</button>
+      </section>}
       {!navigating && (showDetails && selectedTravel ? <>
         {travelChoices.length > 1 && <div className="walking-alternatives" role="group" aria-label={copy(locale, '步行方案', 'Walking options')}>{travelChoices.map((option, index) => <button type="button" key={index} aria-pressed={option === selectedTravel} onClick={() => setTravelAlternative(index)}><PlannerIcon name="walk" size={18} /><span>{copy(locale, '方案 ', 'Option ') + (index + 1)}<strong>{option.minutes} min</strong><small>{Math.round(option.distanceMetres ?? 0)} m</small></span></button>)}</div>}
         <TravelOptionDetails key={travel.key + selectedTravel.mode} option={selectedTravel} places={mapPlaces} locale={locale} time={time} profile={fareProfile}
