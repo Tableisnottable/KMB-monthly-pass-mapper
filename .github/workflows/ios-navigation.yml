@@ -20,6 +20,10 @@ jobs:
         working-directory: mobile/ios
     steps:
       - uses: actions/checkout@v4
+      - name: Test navigation with Core Location fixes
+        run: |
+          swiftc TransitCompass/NavigationSession.swift NavigationSessionChecks/main.swift -o "$RUNNER_TEMP/navigation-session-checks"
+          "$RUNNER_TEMP/navigation-session-checks"
       - run: brew install xcodegen
       - run: xcodegen generate
       - run: xcodebuild -project TransitCompass.xcodeproj -scheme TransitCompass -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
