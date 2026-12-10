@@ -6,7 +6,7 @@ import { copy, legOperator, modeIcon, routeBadgeStyle } from './plannerUi';
 import { PlannerIcon } from './PlannerIcon';
 import { hongKongTimeLabel } from '../../engine/journeyTime';
 import { useLiveLocation } from './useLiveLocation';
-import { navigationDistance, navigationSteps, type NavigationStep } from '../../domain/navigationSteps';
+import { navigationDistance, navigationProgress, navigationSteps, type NavigationEvidence, type NavigationStep } from '../../domain/navigationSteps';
 import { LegArrivalBoard } from './LegArrivalBoard';
 import { JourneyNotificationControl } from './JourneyNotificationControl';
 
@@ -16,11 +16,13 @@ export function JourneyNavigation({ route, places, locale, onStop, onPosition, o
   onMap: () => void;
   onReplan: (position: GeolocationPosition, step: NavigationStep, signal: AbortSignal) => Promise<boolean>;
 }) {
-  const gps = useLiveLocation(true);
   const steps = useMemo(() => navigationSteps(route, places), [route, places]);
   const [stepIndex, setStep] = useState(0), [clock, setClock] = useState(Date.now);
+  const current = steps[stepIndex], leg = current ? route.legs[current.legIndex] : undefined;
+  const arrival = current?.kind === 'arrive';
+  const gps = useLiveLocation(Boolean(current && !arrival));
   const [loaded, setLoaded] = useState(false);
-  const proximity = useRef<{ index: number; timestamp: number } | null>(null);
+  const proximity = useRef<NavigationEvidence | null>(null);
   const replanRequest = useRef<AbortController | null>(null);
   const [replanning, setReplanning] = useState(false);
   const [replanMessage, setReplanMessage] = useState('');
@@ -36,15 +38,16 @@ export function JourneyNavigation({ route, places, locale, onStop, onPosition, o
   useEffect(() => { if (loaded) try { sessionStorage.setItem(storageKey, JSON.stringify({ step: stepIndex, updated: Date.now() })); } catch {} }, [loaded, stepIndex, storageKey]);
   useEffect(() => { onPosition(gps.position); }, [gps.position, onPosition]);
   useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 1000); return () => clearInterval(timer); }, []);
-  const current = steps[stepIndex], leg = current ? route.legs[current.legIndex] : undefined;
-  const distance = current ? navigationDistance(gps.position?.coords ?? null, current.to) : undefined;
+  const freshPosition = gps.status === 'live' && gps.position && clock - gps.position.timestamp <= 30_000 ? gps.position : null;
+  const distance = current ? navigationDistance(freshPosition?.coords ?? null, current.to) : undefined;
   useEffect(() => {
-    // Walks advance after two accurate fixes. A GPS point cannot prove boarding.
-    if (replanning || !current || current.kind !== 'walk' || gps.status !== 'live' || distance === undefined || distance > 40 || !gps.position) { proximity.current = null; return; }
-    if (proximity.current?.index === stepIndex && gps.position.timestamp - proximity.current.timestamp >= 2000) {
+    if (!loaded || replanning || !current || gps.status !== 'live' || !gps.position) { proximity.current = null; return; }
+    const progress = navigationProgress(current, leg, gps.position, proximity.current, Date.now());
+    proximity.current = progress.evidence;
+    if (progress.advance) {
       setStep(index => Math.min(index + 1, steps.length - 1)); proximity.current = null;
-    } else if (proximity.current?.index !== stepIndex) proximity.current = { index: stepIndex, timestamp: gps.position.timestamp };
-  }, [current, stepIndex, distance, gps.position, gps.status, steps.length, replanning]);
+    }
+  }, [current, leg, stepIndex, gps.position, gps.status, steps.length, replanning, loaded]);
   const title = (step: NavigationStep) => step.kind === 'walk' ? copy(locale, '步行至 ', 'Walk to ') + step.to.name
     : step.kind === 'board' ? copy(locale, '在此上車：', 'Board at ') + step.from.name
     : step.kind === 'ride' ? copy(locale, '乘車至 ', 'Ride to ') + step.to.name
@@ -53,7 +56,6 @@ export function JourneyNavigation({ route, places, locale, onStop, onPosition, o
   const action = current?.kind === 'board' ? copy(locale, '我已上車', 'I’m on board')
     : current?.kind === 'ride' ? copy(locale, '已到下車站', 'Reached my stop')
     : current?.kind === 'alight' ? copy(locale, '我已下車', 'I’ve alighted') : copy(locale, '已到這裡', 'I’m here');
-  const arrival = current?.kind === 'arrive';
   const arrivalTime = Date.parse(route.arrivalTime ?? '');
   function clearProgress() { try { sessionStorage.removeItem(storageKey); } catch { /* Storage is optional. */ } }
   function end() { replanRequest.current?.abort(); clearProgress(); onStop(); }
@@ -96,8 +98,8 @@ export function JourneyNavigation({ route, places, locale, onStop, onPosition, o
     </div></div>}
     <div className="navigation-timing"><span>{copy(locale, '預計到達 ', 'Arrive ')}{Number.isFinite(arrivalTime) ? hongKongTimeLabel(route.arrivalTime!) : '—'}</span>
       <strong>{Number.isFinite(arrivalTime) ? Math.max(0, Math.ceil((arrivalTime - clock) / 60000)) + ' min' : '—'}</strong></div>
-    <p role="status">{gps.status === 'live' ? copy(locale, 'GPS 已開啟', 'GPS on') : gps.status === 'denied' ? copy(locale, '請允許定位，或按下一步繼續', 'Allow location, or continue using the buttons')
-      : gps.status === 'paused' ? copy(locale, 'GPS 已暫停', 'GPS paused') : gps.status === 'unavailable' ? copy(locale, 'GPS 暫不可用，可手動繼續', 'GPS unavailable · continue manually') : copy(locale, '定位中…', 'Finding location…')}</p>
+    {!arrival && <p role="status">{distance !== undefined ? copy(locale, 'GPS 自動更新', 'GPS auto progress') : gps.status === 'denied' ? copy(locale, '請允許定位，或按下一步繼續', 'Allow location, or continue using the buttons')
+      : gps.status === 'paused' ? copy(locale, 'GPS 已暫停', 'GPS paused') : gps.status === 'unavailable' ? copy(locale, 'GPS 暫不可用，可手動繼續', 'GPS unavailable · continue manually') : copy(locale, '正在等候準確定位…', 'Waiting for an accurate location…')}</p>}
     {!arrival ? <div className="navigation-step-actions"><button type="button" disabled={!stepIndex || replanning} onClick={() => setStep(index => Math.max(0, index - 1))}>{copy(locale, '上一步', 'Back')}</button><button type="button" className="navigation-next" disabled={replanning} onClick={() => setStep(index => Math.min(index + 1, steps.length - 1))}>{action}<PlannerIcon name="arrow" size={18} /></button></div>
       : <button type="button" className="navigation-next" onClick={end}>{copy(locale, '完成行程', 'Finish journey')}</button>}
     {!arrival && <button className="navigation-replan" type="button" disabled={replanning} onClick={() => void findAlternatives()}>
@@ -105,10 +107,10 @@ export function JourneyNavigation({ route, places, locale, onStop, onPosition, o
     </button>}
     {replanMessage && <p role="status">{replanMessage}</p>}
     {(current?.kind === 'board' || current?.kind === 'walk') && leg && leg.mode !== 'WALK' && leg.networkPatternId &&
-      <details className="journey-notification-settings" key={leg.id}><summary>{copy(locale, '背景到站通知', 'Background arrival alerts')}</summary>
+      <details className="journey-notification-settings" key={'notifications:' + leg.id}><summary>{copy(locale, '背景到站通知', 'Background arrival alerts')}</summary>
         <JourneyNotificationControl leg={leg} locale={locale} />
       </details>}
-    {current?.kind === 'board' && leg && <LegArrivalBoard key={leg.id} leg={leg} locale={locale} laterConnection={false} />}
+    {current?.kind === 'board' && leg && <LegArrivalBoard key={'arrivals:' + leg.id} leg={leg} locale={locale} laterConnection={false} />}
     <ol className="navigation-step-list" aria-label={copy(locale, '行程步驟', 'Journey steps')}>{steps.map((item, index) => <li key={item.id} className={index < stepIndex ? 'is-complete' : index === stepIndex ? 'is-current' : ''} aria-current={index === stepIndex ? 'step' : undefined}>
       <span>{index < stepIndex ? '✓' : index + 1}</span><div><strong>{title(item)}</strong>{item.kind === 'board' && <small>{route.legs[item.legIndex].routeNumber}</small>}</div>
     </li>)}</ol>

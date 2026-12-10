@@ -1,4 +1,5 @@
 'use client';
+import { DevicePreview } from './DevicePreview';
 
 import { transportFetch as fetch } from '../../browser/transportClient';
 
@@ -373,6 +374,7 @@ export function JourneyPlanner({ initialRoutes, locale = 'zh' }: { initialRoutes
         <ReleaseNotes locale={locale} />
       </div>
       <nav className="header-actions" aria-label={copy(locale, '主選單', 'Main navigation')}>
+        <DevicePreview locale={locale} />
         <a href={locale === 'en' ? '/' : '/en'} className="language-button" aria-label={locale === 'en' ? '繁體中文' : 'English'}>{locale === 'en' ? '中' : 'EN'}</a>
         <a href={'/routes?lang=' + locale} aria-label={copy(locale, '查路線', 'Bus routes')} title={copy(locale, '查路線', 'Bus routes')}><PlannerIcon name="bus" size={21} /></a>
         <button type="button" onClick={() => setArrivalsOpen(true)} aria-label={copy(locale, '到站時間', 'Live arrivals')} title={copy(locale, '到站時間', 'Live arrivals')}><PlannerIcon name="clock" size={21} /></button>

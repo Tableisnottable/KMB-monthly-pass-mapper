@@ -26,7 +26,7 @@ The world and country pages let you explore mapped roads and transport features.
 - Compare routes, journey times, walking, transfers and fares.
 - Choose a fare profile and adjust transport, company, road and journey-time preferences.
 - Search Hong Kong bus routes by number, inspect stops and see each listed trip's destination.
-- Select a departure to see estimated downstream stop times, and preview the route page in a phone layout on a desktop.
+- Select a departure to see estimated downstream stop times. On a desktop, use **View** to preview the phone or tablet layout.
 - View published timetables and current operator arrival predictions where feeds are available.
 - Browse road and transport features on world, Asia, Japan and Taiwan maps.
 - Install the website on a phone or tablet using its browser's Add to Home Screen or Install option.
@@ -41,7 +41,7 @@ Coverage, fares and update times vary by operator and region. Check the linked o
 
 即時到站預測、已公布時間表及推算結果會分別標示。香港查路線頁會自動核對九巴、龍運及城巴的站序、方向和終點，連接至少兩站的新鮮即時預測，沿路線線形顯示可取得的巴士推算位置。標記採用公司顏色，並顯示下一站。位置屬到站時間推算。澳門標記使用公開資料提供的車輛位置。
 
-在「查路線」輸入號碼、選擇方向，再點選整行班次，便可查看各下游站的預計時間。所選班次以綠色及勾號標示。未來班次預設全部列出，可在列表內捲動。電腦版頂部的「手機預覽」可切換至 390 像素闊的手機排版。
+在「查路線」輸入號碼、選擇方向，再點選整行班次，便可查看各下游站的預計時間。所選班次以綠色及勾號標示。未來班次預設全部列出，可在列表內捲動。電腦版頂部的「畫面」可切換手機或平板預覽。
 
 ## Use on a phone
 

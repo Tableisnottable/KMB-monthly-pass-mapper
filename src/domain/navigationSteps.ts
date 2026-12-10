@@ -1,4 +1,4 @@
-import type { ScoredRoute, Stop } from '../engine/UpgradedScoringEngine';
+import type { ScoredRoute, Segment, Stop } from '../engine/UpgradedScoringEngine';
 import { haversineKm } from '../engine/journeyHelpers';
 
 export interface NavigationStep {
@@ -52,6 +52,50 @@ export function navigationSteps(route: ScoredRoute, places: { origin: Stop | nul
 
 export function navigationDistance(position: { latitude: number; longitude: number; accuracy: number } | null, target: Stop): number | undefined {
   if (!position || !Number.isFinite(position.latitude) || !Number.isFinite(position.longitude) || !Number.isFinite(position.accuracy)
-    || position.accuracy > 60 || target.lat === undefined || target.lng === undefined) return undefined;
-  return haversineKm(position.latitude, position.longitude, target.lat, target.lng) * 1000;
+    || position.accuracy < 0 || position.accuracy > 60 || !Number.isFinite(target.lat) || !Number.isFinite(target.lng)
+    || Math.abs(position.latitude) > 90 || Math.abs(position.longitude) > 180 || Math.abs(target.lat!) > 90 || Math.abs(target.lng!) > 180) return undefined;
+  return haversineKm(position.latitude, position.longitude, target.lat!, target.lng!) * 1000;
+}
+
+interface NavigationFix {
+  timestamp: number;
+  coords: { latitude: number; longitude: number; accuracy: number; speed?: number | null };
+}
+export interface NavigationEvidence {
+  stepId: string;
+  last: NavigationFix;
+  boardingStopSeen: boolean;
+  since?: number;
+}
+
+/** Advance from fresh, repeated location evidence. Boarding is inferred from sustained onward motion. */
+export function navigationProgress(step: NavigationStep, leg: Segment | undefined, fix: NavigationFix,
+  previous: NavigationEvidence | null, now: number) {
+  const gap = navigationDistance(fix.coords, step.to);
+  if (gap === undefined || !Number.isFinite(fix.timestamp) || now - fix.timestamp > 30_000 || fix.timestamp > now + 5000 || step.kind === 'arrive') {
+    return { advance: false, evidence: null };
+  }
+  const prior = previous?.stepId === step.id && fix.timestamp - previous.last.timestamp <= 30_000 ? previous : null;
+  if (prior && fix.timestamp <= prior.last.timestamp) return { advance: false, evidence: prior };
+  const evidence: NavigationEvidence = { stepId: step.id, last: fix, boardingStopSeen: prior?.boardingStopSeen ?? false };
+  const elapsed = prior ? (fix.timestamp - prior.last.timestamp) / 1000 : 0;
+  const movement = prior ? haversineKm(prior.last.coords.latitude, prior.last.coords.longitude, fix.coords.latitude, fix.coords.longitude) * 1000 : 0;
+  const reportedSpeed = fix.coords.speed;
+  const speed = typeof reportedSpeed === 'number' && Number.isFinite(reportedSpeed) && reportedSpeed >= 0
+    ? reportedSpeed : elapsed > 0 ? movement / elapsed : undefined;
+  let eligible = gap <= (step.kind === 'walk' ? 40 : 70);
+  let duration = 2000;
+  if (step.kind === 'board') {
+    evidence.boardingStopSeen ||= gap <= 60;
+    const destinationGap = leg?.destinationStop ? navigationDistance(fix.coords, leg.destinationStop) : undefined;
+    const rideDistance = leg?.destinationStop ? distance(step.from, leg.destinationStop) : Infinity;
+    eligible = evidence.boardingStopSeen && gap >= 100 && speed !== undefined && speed >= 2.5 && speed <= 55
+      && destinationGap !== undefined && destinationGap + 50 < rideDistance;
+    duration = 8000;
+  } else if (step.kind === 'alight') {
+    eligible &&= speed !== undefined && speed <= 2;
+    duration = 8000;
+  }
+  evidence.since = eligible ? prior?.since ?? fix.timestamp : undefined;
+  return { advance: evidence.since !== undefined && fix.timestamp - evidence.since >= duration, evidence };
 }

@@ -35,6 +35,13 @@ describe('Official transport snapshot', () => {
 });
 
 describe('Timetables', () => {
+  it('retains N237 to N368 after route 37 has finished for the night', () => {
+    const result = findMultimodalJourneys({ lat: 22.36169, lng: 114.12448 }, { lat: 22.277, lng: 114.1798 },
+      new Date('2026-12-10T00:03:00+08:00'), 'zh', false, true);
+    const names = selectJourneyAlternatives(result.routes, 64).map(route => route.legs.map(leg => leg.routeNumber).join('>'));
+    expect(names).toContain('N237>N368');
+    expect(names).not.toContain('37>N368');
+  });
   it('finds the latest frequency before an arrival deadline without using the exclusive endpoint', () => {
     const windows = [{ start: 0, end: 30, headway: 10, duration: 30 }];
     expect(previousDeparture(windows, 20, 55)?.wait).toBe(15);
@@ -53,6 +60,14 @@ describe('Timetables', () => {
     const pattern = { id: 'night', r: 0, d: '1', s: [0,1], t: [0,20], p: [0,0], a: [0,0], w: [[511,1500,1500,0,20]] };
     const windows = activeWindows(pattern, new Date('2026-11-13T16:30:00Z'));
     expect(nextDeparture(windows, 0, 0)?.wait).toBe(30);
+  });
+
+  it('cannot create a phantom final frequency trip from fractional intermediate-stop offsets', () => {
+    const windows = [{ start: -108, end: -8, headway: 25, duration: 47 }];
+    expect(nextDeparture(windows, 12.404, 7)).toBeUndefined();
+    expect(nextDeparture(windows, 12.404, -30)?.wait).toBeCloseTo(9.404);
+    expect(nextDeparture([{ start: 0, end: 26, headway: 10, duration: 30 }], 0, 21)?.wait).toBeUndefined();
+    expect(nextDeparture([{ start: 0, end: 26, headway: 10, duration: 30 }], 0, 20)?.wait).toBe(0);
   });
 
   it('includes long gaps before a frequency window in the existing waiting formula', () => {

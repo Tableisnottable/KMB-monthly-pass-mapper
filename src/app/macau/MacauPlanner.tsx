@@ -1,4 +1,5 @@
 'use client';
+import { DevicePreview } from '../components/DevicePreview';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { transportFetch } from '../../browser/transportClient';
 import { inMacau, macauColour, macauTimetableUrl, macauMoney, macauOperators, macauTime, type MacauJourney, type MacauPattern, type MacauPayment, type MacauStop } from '../../domain/macau';
@@ -202,7 +203,7 @@ export function MacauPlanner({ locale }: { locale: 'zh' | 'en' }) {
   return <main className="compass-app macau-app" lang={locale === 'en' ? 'en' : 'zh-MO'}>
     <a href="#macau-search" className="planner-skip-link">{t('跳至行程規劃', 'Skip to journey planner')}</a>
     <header className="app-header"><a className="app-brand" href={locale === 'en' ? '/macau/en' : '/macau'}><span className="brand-symbol"><PlannerIcon name="arrow" /></span>Transit Compass</a>
-      <nav className="header-actions"><a href={'/install?lang=' + locale}>{t('安裝 App', 'Install app')}</a><a href={locale === 'en' ? '/macau' : '/macau/en'}>{locale === 'en' ? '中' : 'EN'}</a></nav></header>
+      <nav className="header-actions"><DevicePreview locale={locale} /><a href={'/install?lang=' + locale}>{t('安裝 App', 'Install app')}</a><a href={locale === 'en' ? '/macau' : '/macau/en'}>{locale === 'en' ? '中' : 'EN'}</a></nav></header>
     <div className="mo-layout"><aside className="mo-sidebar">
       <section className="mo-controls"><div className="mo-title"><RegionSwitcher current="macau" locale={locale} /><PaymentControl value={walletPayment} onChange={setWalletPayment} passes={passes} onPasses={setPasses} locale={locale} catalogOnly regionId="macau" /></div>
         <div className="mo-tabs" role="tablist" aria-label={t('澳門工具', 'Macao tools')}>{(['plan', 'directory'] as const).map(id => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{id === 'plan' ? t('規劃行程', 'Plan a journey') : t('巴士及輕軌路線', 'Bus & LRT routes')}</button>)}</div>

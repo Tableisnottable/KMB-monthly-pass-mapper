@@ -10,6 +10,7 @@ import { PlannerIcon } from './PlannerIcon';
 import { RouteBusMarkers } from './RouteBusMarkers';
 import type { LiveDeparture } from '../../data/networkTimetable';
 import { hongKongTimeLabel } from '../../engine/journeyTime';
+import { DevicePreview } from './DevicePreview';
 
 import { routePatternLabel, routeStopLeg, type RoutePattern, type RouteRow } from './routeLookup';
 
@@ -20,7 +21,6 @@ export function RouteBrowser() {
   const [patternId, setPatternId] = useState(''), [stopIndex, setStopIndex] = useState(0);
   const [selectedTrip, setSelectedTrip] = useState<{ board: number; departure: LiveDeparture; key: string } | null>(null);
   const [tripProgress, setTripProgress] = useState<{ position: number; time: string; source: string }[]>([]);
-  const [phonePreview, setPhonePreview] = useState(false);
   const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(false), [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
@@ -68,9 +68,9 @@ export function RouteBrowser() {
   const pattern = patterns.find(item => item.id === patternId), stop = pattern?.stops[stopIndex];
   const [primaryColour, secondaryColour] = routeLineColours(route?.operator ?? '', route?.number);
   const leg = route && pattern && stop ? routeStopLeg(route, pattern, stopIndex) : undefined;
-  return <main className={'route-browser' + (phonePreview ? ' is-phone-preview' : '')} lang={locale === 'zh' ? 'zh-HK' : 'en'}>
+  return <main className="route-browser" lang={locale === 'zh' ? 'zh-HK' : 'en'}>
     <header className="route-browser-header"><a href={locale === 'en' ? '/en' : '/'} aria-label={copy(locale, '返回規劃', 'Back to planner')}><PlannerIcon name="back" size={23} /></a>
-      <h1>{copy(locale, '查路線', 'Bus routes')}</h1><button type="button" className="route-device-preview" aria-pressed={phonePreview} onClick={() => setPhonePreview(value => !value)}>{phonePreview ? copy(locale, '桌面版', 'Desktop') : copy(locale, '手機預覽', 'Phone view')}</button>
+      <h1>{copy(locale, '查路線', 'Bus routes')}</h1><DevicePreview locale={locale} />
       <a href={'/routes?lang=' + (locale === 'en' ? 'zh' : 'en')}>{locale === 'en' ? '中' : 'EN'}</a></header>
     <div className="route-browser-layout"><section className="route-browser-controls">
       <label className="route-number-search"><PlannerIcon name="bus" size={22} /><input aria-label={copy(locale, '巴士路線號碼', 'Bus route number')} autoComplete="off" value={query} placeholder={copy(locale, '輸入路線，例如 74X', 'Route number, e.g. 74X')} onChange={event => { setQuery(event.target.value); setRoute(null); setPatterns([]); }} /></label>

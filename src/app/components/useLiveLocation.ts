@@ -7,20 +7,25 @@ export function useLiveLocation(enabled: boolean) {
   useEffect(() => {
     if (!enabled) { setStatus('off'); setPosition(null); return; }
     if (!navigator.geolocation) { setStatus('unavailable'); return; }
-    let id: number | undefined, cancelled = false;
-    const stop = () => { if (id !== undefined) navigator.geolocation.clearWatch(id); id = undefined; };
+    let id: number | undefined, generation = 0;
+    const stop = () => {
+      generation++;
+      if (id !== undefined) navigator.geolocation.clearWatch(id);
+      id = undefined;
+    };
     const start = () => {
       stop();
       if (document.visibilityState === 'hidden') { setStatus('paused'); return; }
       setStatus('locating');
+      const watch = generation;
       id = navigator.geolocation.watchPosition(value => {
-        if (cancelled) return;
+        if (watch !== generation) return;
         setPosition(value); setStatus('live');
-      }, error => { if (!cancelled) { setStatus(error.code === 1 ? 'denied' : 'unavailable'); setPosition(null); } },
+      }, error => { if (watch === generation) { setStatus(error.code === 1 ? 'denied' : 'unavailable'); setPosition(null); } },
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
     };
     start(); document.addEventListener('visibilitychange', start);
-    return () => { cancelled = true; stop(); document.removeEventListener('visibilitychange', start); };
+    return () => { stop(); document.removeEventListener('visibilitychange', start); };
   }, [enabled]);
   return { position, status };
 }

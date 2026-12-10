@@ -56,7 +56,7 @@ function JourneyRow({ route, locale, onSelect, selected = false }: { route: Scor
   const selectedLabel = useContext(FareLabelContext);
   const first = route.legs[0];
   const ended = hasEndedService(route);
-  const live = first?.realtimeEta?.isLive;
+  const live = first?.realtimeEta?.isLive && Number.isFinite(first.realtimeEta.etaMinutes);
   const isWalk = route.legs.every(leg => leg.mode === 'WALK');
   const selectedPrice = profile === 'adult' ? fareLabel(route, locale) : profile === 'pass' ? groupPassFareLabel({ id: route.id, routes: [route] }, locale) : profile === 'student' ? groupStudentFareLabel({ id: route.id, routes: [route] }, locale) : copy(locale, '票價未核實', 'Fare unverified');
   return <button type="button" className={'route-option' + (ended ? ' ended' : '') + (selected ? ' is-selected' : '')} onClick={onSelect} aria-pressed={selected}
@@ -68,7 +68,7 @@ function JourneyRow({ route, locale, onSelect, selected = false }: { route: Scor
     {route.departureTime && route.arrivalTime && <span className="route-clock-line">{hongKongTimeLabel(route.departureTime)} → {hongKongTimeLabel(route.arrivalTime)} <small>HKT</small></span>}
     <span className="route-service-line">{ended ? <span className="service-ended">{copy(locale, '暫無班次', 'No upcoming service')}</span>
       : isWalk ? copy(locale, '全程步行', 'Walk all the way')
-        : live ? <><PlannerIcon name="signal" size={13} /><span>{copy(locale, '約 ', 'in ')}{first.realtimeEta?.etaMinutes} {copy(locale, '分鐘到站', 'min from')} {first.originStop?.name}</span><DepartureBadge departure={first.liveDepartures?.[0] ?? { status: 'LIVE' }} locale={locale} /></>
+        : live ? <><PlannerIcon name="signal" size={13} /><span>{copy(locale, '約 ', 'in ')}{Math.max(0, Math.ceil(first.realtimeEta!.etaMinutes))} {copy(locale, '分鐘到站', 'min from')} {first.originStop?.name}</span><DepartureBadge departure={first.liveDepartures?.[0] ?? { status: 'LIVE' }} locale={locale} /></>
           : first?.serviceStatus === 'UNVERIFIED' ? <span>{copy(locale, '班次未能核實 · 時間估算', 'Service unverified · estimated times')}</span>
             : first?.departureTime ? <span><DepartureBadge departure={first.liveDepartures?.[0] ?? { status: 'TIMETABLE' }} locale={locale} /> {copy(locale, '上車 ', 'Board at ')}{hongKongTimeLabel(first.departureTime)}</span>
               : <span>{copy(locale, '班距約 ', 'Every ')}{first?.scheduledIntervalMinutes ?? 12} min</span>}</span>

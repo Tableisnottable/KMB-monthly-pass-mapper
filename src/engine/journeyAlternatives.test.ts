@@ -28,4 +28,18 @@ describe('Journey alternatives', () => {
     expect(selectJourneyAlternatives(routes, 1)).toHaveLength(1);
     expect(selectJourneyAlternatives(routes, 0)).toEqual([]);
   });
+  it('removes extra changes catching the same final bus between the same stops', () => {
+    const simple = make('simple', ['37', 'N368'], 70, 25);
+    const detour = make('detour', ['47X', '37', '46X', 'N368'], 70, 39.2);
+    for (const route of [simple, detour]) Object.assign(route.legs!.at(-1)!, {
+      networkPatternId: 'same-n368', originStop: { id: 'mei-foo', name: 'Mei Foo' }, destinationStop: { id: 'wan-chai', name: 'Wan Chai' },
+    });
+    expect(selectJourneyAlternatives(scoreRoutes([simple, detour]), 64).map(route => route.id)).toEqual(['simple']);
+    const faster = { ...detour, id: 'faster', legs: detour.legs!.map(leg => ({ ...leg, journeyTimeMinutes: 10 })) };
+    expect(selectJourneyAlternatives(scoreRoutes([simple, faster]), 64).map(route => route.id)).toContain('faster');
+    const lessWalking = { ...detour, id: 'less-walking', walkTransferTimeMinutes: 1 };
+    expect(selectJourneyAlternatives(scoreRoutes([simple, lessWalking]), 64).map(route => route.id)).toContain('less-walking');
+    const cheaper = { ...detour, id: 'cheaper', legs: detour.legs!.map(leg => ({ ...leg, fare: 1 })) };
+    expect(selectJourneyAlternatives(scoreRoutes([simple, cheaper]), 64).map(route => route.id)).toContain('cheaper');
+  });
 });

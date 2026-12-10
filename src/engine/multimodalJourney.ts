@@ -151,8 +151,12 @@ export function nextDeparture(windows: Window[], offset: number, earliest: numbe
     const departureOffset = w.profile !== undefined && pattern
       ? stopOffset(pattern, position, w.duration, w.profile) : offset + w.duration * durationFraction;
     let departure = w.start + departureOffset;
-    if (w.headway > 0 && departure < earliest) departure += Math.ceil((earliest - departure) / w.headway) * w.headway;
-    if (departure + 0.001 < earliest || (w.headway > 0 && departure >= w.end + departureOffset)) continue;
+    if (w.headway > 0) {
+      const trip = Math.max(0, Math.ceil((earliest - departure) / w.headway));
+      if (trip >= Math.ceil((w.end - w.start) / w.headway)) continue;
+      departure += trip * w.headway;
+    }
+    if (departure + 0.001 < earliest) continue;
     const wait = Math.max(0, departure - earliest);
     if (best && wait >= best.wait) continue;
     best = { wait, duration: w.duration, profile: w.profile, headway: Math.max(w.headway, wait * 2), publishedHeadway: w.headway || undefined };
@@ -433,8 +437,18 @@ export function selectJourneyAlternatives(routes: ScoredRoute[], limit = 40, pre
   const direct = ranked.filter(r => r.transferCount === 0);
   // Do not occupy the alternatives board with a gratuitous change from a bus
   // that already reaches the destination more quickly and for less money.
-  const useful = ranked.filter(r => r.transferCount === 0 || !direct.some(d => family(d.legs[0]) === family(r.legs[0])
-    && d.discountedFare <= r.discountedFare && duration(d) <= duration(r) + 5));
+  const useful = ranked.filter(r => r.transferCount === 0 || (!direct.some(d => family(d.legs[0]) === family(r.legs[0])
+    && d.discountedFare <= r.discountedFare && duration(d) <= duration(r) + 5)
+    && !ranked.some(other => {
+      if (other.transferCount >= r.transferCount || other.discountedFare > r.discountedFare
+        || other.walkTransferTimeMinutes > r.walkTransferTimeMinutes || duration(other) > duration(r)) return false;
+      const last = r.legs.at(-1)!, simplerLast = other.legs.at(-1)!;
+      // Keep genuine trade-offs, while removing extra changes that catch the
+      // same onward service between the same stops with no passenger benefit.
+      return !!last.originStop && !!last.destinationStop && !!last.networkPatternId
+        && simplerLast.networkPatternId === last.networkPatternId
+        && simplerLast.originStop?.id === last.originStop.id && simplerLast.destinationStop?.id === last.destinationStop.id;
+    })));
   const efficient = useful.filter(r => !useful.some(other => other !== r && other.transferCount <= r.transferCount && other.discountedFare <= r.discountedFare
     && other.walkTransferTimeMinutes <= r.walkTransferTimeMinutes && duration(other) <= duration(r)
     && (other.transferCount < r.transferCount || other.discountedFare < r.discountedFare || duration(other) < duration(r))));
