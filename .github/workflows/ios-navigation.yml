@@ -1,0 +1,25 @@
+name: iOS navigation
+
+on:
+  push:
+    branches: [main]
+    paths: ['mobile/ios/**', '.github/workflows/ios-navigation.yml']
+  pull_request:
+    paths: ['mobile/ios/**', '.github/workflows/ios-navigation.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile/ios
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - run: xcodebuild -project TransitCompass.xcodeproj -scheme TransitCompass -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build

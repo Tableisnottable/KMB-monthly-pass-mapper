@@ -1,0 +1,23 @@
+name: TransitCompass
+options:
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  TransitCompass:
+    type: application
+    platform: iOS
+    sources: [TransitCompass]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.transitcompass.app
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Transit Compass
+        UILaunchScreen: {}
+        UIBackgroundModes: [location]
+        NSLocationWhenInUseUsageDescription: "GO uses your location to update navigation and remind you when to get off, including while the screen is locked."

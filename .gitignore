@@ -18,3 +18,5 @@ __pycache__/
 mobile/android/.gradle/
 mobile/android/**/build/
 mobile/android/local.properties
+mobile/ios/TransitCompass.xcodeproj/
+mobile/ios/Info.plist
