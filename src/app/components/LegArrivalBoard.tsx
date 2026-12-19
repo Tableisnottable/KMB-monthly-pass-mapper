@@ -39,9 +39,9 @@ export function LegArrivalBoard({ leg, locale, laterConnection, onSelectDepartur
   return <div className="leg-arrivals">
     {laterConnection && <p className="connection-arrivals-note">{copy(locale, '請選可趕及的班次', 'Choose a reachable departure')}</p>}
     {snapshotAt !== null && (!polling.updatedAt || polling.failed || polling.loading) && <p className="eta-cache-note" role="status">{polling.loading
-      ? copy(locale, '顯示手機上次資料，正在更新', 'Showing saved arrivals, updating')
-      : polling.failed ? copy(locale, '顯示手機上次資料 · 即時更新失敗', 'Showing saved arrivals · live refresh failed')
-        : copy(locale, '顯示手機上次資料', 'Showing saved arrivals')}</p>}
+      ? copy(locale, '顯示此裝置上次資料，正在更新', 'Showing saved arrivals, updating')
+      : polling.failed ? copy(locale, '顯示此裝置上次資料 · 即時更新失敗', 'Showing saved arrivals · live refresh failed')
+        : copy(locale, '顯示此裝置上次資料', 'Showing saved arrivals')}</p>}
     <JointArrivalBoard departures={departures} cancellations={cancellations} operator={legOperator(leg)} routeNumber={leg.routeNumber}
       stopName={leg.originStop?.name} locale={locale} scheduledTime={leg.departureTime} routeStop={routeStop}
       onSelectDeparture={onSelectDeparture} selectedDepartureKey={leg.selectedDepartureKey} earliestTime={earliestTime} selecting={selecting}

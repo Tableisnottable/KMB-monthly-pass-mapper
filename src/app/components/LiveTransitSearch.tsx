@@ -98,9 +98,9 @@ export function LiveTransitSearch({ locale = 'zh' }: { locale?: PlannerLocale })
       <button type="button" className="all-results-button" onClick={() => { active.current?.abort(); setLoading(false); setSelected(null); setMessage(''); }}>{copy(locale, '← 所有站點', '← All stops')}</button>
       <h3>{locale === 'en' ? selected.nameEn : selected.nameTc}</h3>
       {snapshotAt !== null && (!polling.updatedAt || polling.failed || polling.loading) && <p className="eta-cache-note" role="status">{polling.loading
-        ? copy(locale, `顯示手機上次資料 · ${Math.max(0, Math.floor((Date.now() - snapshotAt) / 1000))} 秒前，正在更新`, `Showing saved arrivals · ${Math.max(0, Math.floor((Date.now() - snapshotAt) / 1000))}s ago, updating`)
-        : polling.failed ? copy(locale, '顯示手機上次資料 · 即時更新失敗', 'Showing saved arrivals · live refresh failed')
-          : !polling.updatedAt ? copy(locale, '顯示手機上次資料', 'Showing saved arrivals') : ''}</p>}
+        ? copy(locale, `顯示此裝置上次資料 · ${Math.max(0, Math.floor((Date.now() - snapshotAt) / 1000))} 秒前，正在更新`, `Showing saved arrivals · ${Math.max(0, Math.floor((Date.now() - snapshotAt) / 1000))}s ago, updating`)
+        : polling.failed ? copy(locale, '顯示此裝置上次資料 · 即時更新失敗', 'Showing saved arrivals · live refresh failed')
+          : !polling.updatedAt ? copy(locale, '顯示此裝置上次資料', 'Showing saved arrivals') : ''}</p>}
       <div className="station-departures">{groupStationDepartures(departures).map(group => {
         const row = group.first, displayOperator = group.jointOperator ?? row.operator;
         return <div key={group.id}>
