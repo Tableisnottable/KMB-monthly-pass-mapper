@@ -1327,3 +1327,10 @@ html:has(.endpoint-map-expanded) { overflow: hidden; }
 .device-preview-frame.is-tablet { width: 820px; }
 html:has(.device-preview-dialog[open]) { overflow: hidden; }
 @media (max-width: 700px) { .device-preview-toggle { display: none; } }
+/* Cached ETA is shown immediately while the official feed refreshes. */
+.eta-cache-note {
+  margin: 0.35rem 0;
+  color: #72520a;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}

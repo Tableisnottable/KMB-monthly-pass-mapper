@@ -16,6 +16,7 @@ import { useAutoRefresh } from './useAutoRefresh';
 import { RefreshStatus } from './RefreshStatus';
 import { LegArrivalBoard } from './LegArrivalBoard';
 import { routePatternLabel, routeStopLeg, type RoutePattern, type RouteRow } from './routeLookup';
+import { readEtaSnapshot, writeEtaSnapshot } from '../../browser/etaSnapshotCache';
 
 interface Stop { id: string; nameTc: string; nameEn: string; mode: string }
 interface Departure extends Pick<LiveDeparture, 'scheduleMatch' | 'addedReason' | 'changedReason' | 'departureType' | 'timingType' | 'timetableTime' | 'deviationMinutes' | 'comparisonBasis' | 'timetableEstimate' | 'projectedArrival'> { id: string; operator: string; networkOperator?: string; number: string; mode: string; destination: string;
@@ -30,6 +31,7 @@ export function LiveTransitSearch({ locale = 'zh' }: { locale?: PlannerLocale })
   const [route, setRoute] = useState<RouteRow | null>(null);
   const [selected, setSelected] = useState<Stop | null>(null);
   const [departures, setDepartures] = useState<Departure[]>([]);
+  const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const active = useRef<AbortController | null>(null);
@@ -38,7 +40,7 @@ export function LiveTransitSearch({ locale = 'zh' }: { locale?: PlannerLocale })
   async function search() {
     active.current?.abort();
     const controller = new AbortController(); active.current = controller;
-    setLoading(true); setSelected(null); setDepartures([]); setMessage('');
+    setLoading(true); setSelected(null); setDepartures([]); setSnapshotAt(null); setMessage('');
     setRoute(null); setRoutes([]); setStops([]);
     const term = query.trim();
     try {
@@ -61,13 +63,23 @@ export function LiveTransitSearch({ locale = 'zh' }: { locale?: PlannerLocale })
   }
   function choose(stop: Stop) {
     active.current?.abort(); setLoading(false);
-    setSelected(stop); setDepartures([]); setMessage('');
+    const key = `stop:${stop.id}:${locale}`;
+    const snapshot = readEtaSnapshot<Departure[]>(key);
+    const elapsedMinutes = snapshot ? Math.max(0, (Date.now() - snapshot.savedAt) / 60_000) : 0;
+    setSelected(stop);
+    setDepartures(snapshot?.data.map(row => ({ ...row, minutes: row.minutes === null ? null : Math.max(0, Math.ceil(row.minutes - elapsedMinutes)) })) ?? []);
+    setSnapshotAt(snapshot?.savedAt ?? null);
+    setMessage('');
   }
   const polling = useAutoRefresh(selected ? selected.id + ':' + locale : '', async signal => {
     const response = await fetch('/api/network?resource=departures&lang=' + locale + '&stop=' + encodeURIComponent(selected!.id), { cache: 'no-store', signal });
     if (!response.ok) throw new Error('Departures unavailable');
     const payload = await response.json();
-    if (!signal.aborted) { setDepartures(payload.data); setMessage(payload.data.length ? '' : copy(locale, '時間表內暫無即將開出的班次。', 'No upcoming departures in the published timetable.')); }
+    if (!signal.aborted) {
+      setDepartures(payload.data);
+      setSnapshotAt(writeEtaSnapshot(`stop:${selected!.id}:${locale}`, payload.data));
+      setMessage(payload.data.length ? '' : copy(locale, '時間表內暫無即將開出的班次。', 'No upcoming departures in the published timetable.'));
+    }
   });
   return <div className="station-lookup">
     <form className="station-search" onSubmit={event => { event.preventDefault(); void search(); }}>
@@ -85,6 +97,10 @@ export function LiveTransitSearch({ locale = 'zh' }: { locale?: PlannerLocale })
     </button>)}</div> : <>
       <button type="button" className="all-results-button" onClick={() => { active.current?.abort(); setLoading(false); setSelected(null); setMessage(''); }}>{copy(locale, '← 所有站點', '← All stops')}</button>
       <h3>{locale === 'en' ? selected.nameEn : selected.nameTc}</h3>
+      {snapshotAt !== null && (!polling.updatedAt || polling.failed || polling.loading) && <p className="eta-cache-note" role="status">{polling.loading
+        ? copy(locale, `顯示手機上次資料 · ${Math.max(0, Math.floor((Date.now() - snapshotAt) / 1000))} 秒前，正在更新`, `Showing saved arrivals · ${Math.max(0, Math.floor((Date.now() - snapshotAt) / 1000))}s ago, updating`)
+        : polling.failed ? copy(locale, '顯示手機上次資料 · 即時更新失敗', 'Showing saved arrivals · live refresh failed')
+          : !polling.updatedAt ? copy(locale, '顯示手機上次資料', 'Showing saved arrivals') : ''}</p>}
       <div className="station-departures">{groupStationDepartures(departures).map(group => {
         const row = group.first, displayOperator = group.jointOperator ?? row.operator;
         return <div key={group.id}>
