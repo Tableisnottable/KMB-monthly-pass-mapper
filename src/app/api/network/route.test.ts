@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import { matchesBusService } from '../../../data/routeService';
 import { GET } from './route';
 import { networkPatterns, networkRoutes, networkStops } from '../../../data/transportNetwork';
 import { enrichJourneyArrivals, enrichTerminalArrivals } from '../../../data/multimodalLive';
@@ -7,6 +8,12 @@ import { enrichJourneyArrivals, enrichTerminalArrivals } from '../../../data/mul
 vi.mock('../../../data/routeVehicleEstimates', () => ({ routeVehicleEstimates: vi.fn(async () => ({ data: [], meta: { source: 'UNAVAILABLE', gpsAvailable: false } })) }));
 vi.mock('../../../lib/cloudflare', () => ({ getRateLimiter: vi.fn(async () => null) }));
 vi.mock('../../../data/multimodalLive', () => ({ enrichJourneyArrivals: vi.fn(async () => undefined), enrichTerminalArrivals: vi.fn(async () => undefined) }));
+const n241 = (direction: '1' | '2') => {
+  const [from, to] = direction === '1' ? ['4175', '9440'] : ['9440', '4175'];
+  const pattern = networkPatterns.find(item => matchesBusService(item, networkRoutes, networkStops, 'KMB', 'N241', direction, from, to));
+  if (!pattern) throw new Error(`Missing N241 service from ${from} to ${to}`);
+  return pattern;
+};
 const lookup = (params: string) => GET(new NextRequest('http://localhost/api/network?' + params));
 afterEach(() => { vi.mocked(enrichJourneyArrivals).mockReset(); vi.mocked(enrichTerminalArrivals).mockReset(); vi.useRealTimers(); });
 
@@ -50,27 +57,41 @@ describe('All-network catalogue', () => {
     expect(stops.data).toEqual([expect.objectContaining({ id: '9511' })]);
   });
 
-  it('groups the three KMB 968 records and lets each direction keep its own timetable', async () => {
+  it('groups the KMB 968 records and lets each direction keep its own timetable', async () => {
     const catalog = await (await lookup('resource=routes&group=1&exact=1&operator=KMB&q=968')).json();
     expect(catalog.data).toEqual([expect.objectContaining({ id: '1415',
       routeIds: expect.arrayContaining(['1415', '8393', '1000715']) })]);
     const map = await (await lookup('resource=route-map&group=1&route=1415')).json();
-    expect(map.patterns).toHaveLength(4);
-    const park = await (await lookup('resource=timetable&group=1&route=1415&pattern=td:1344&date=2026-12-03')).json();
+    const parkPattern = networkPatterns.find(pattern => matchesBusService(pattern, networkRoutes, networkStops,
+      'KMB', '968', '1', '12360', '1334'));
+    expect(parkPattern).toBeDefined();
+    expect(map.patterns).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: parkPattern!.id, routeId: '8393', special: true }),
+      expect.objectContaining({ routeId: '1415', direction: '1' }),
+      expect.objectContaining({ routeId: '1415', direction: '2' }),
+      expect.objectContaining({ routeId: '1000715', special: true }),
+    ]));
+    const park = await (await lookup(`resource=timetable&group=1&route=1415&pattern=${parkPattern!.id}&date=2026-12-03`)).json();
     expect(park.route[0]).toBe('8393');
-    expect(park.variants.find((variant: { id: string }) => variant.id === 'td:1344')).toMatchObject({ special: true, routeId: '8393' });
+    expect(park.variants.find((variant: { id: string }) => variant.id === parkPattern!.id)).toMatchObject({ special: true, routeId: '8393' });
     expect(park.slots[0]).toMatchObject({ time: '2026-12-02T22:50:00.000Z', comparisonBasis: 'FIXED' });
   });
 
   it('includes both Long Win E32A specials with verified stops and fixed weekday departures', async () => {
     const base = await (await lookup('resource=timetable&group=1&route=8431&date=2026-12-03')).json();
-    expect(base.variants).toHaveLength(4);
-    for (const [pattern, stop, departures] of [
-      ['lwb:E32A:I:2', '9612', ['22:30', '23:30']],
-      ['lwb:E32A:O:4', '9610', ['09:30', '10:00']],
+    for (const [direction, origin, end, stop, departures] of [
+      ['1', '10347', '13348', '9612', ['22:30', '23:30']],
+      ['2', '13348', '10347', '9610', ['09:30', '10:00']],
     ] as const) {
+      type Variant = { id: string; direction: string; origin: string[]; destination: string[]; special: boolean; stops: { id: string }[] };
+      const variants = base.variants.filter((item: Variant) => item.direction === direction
+        && item.origin[0] === origin && item.destination[0] === end);
+      expect(variants.some((item: Variant) => !item.special && !item.stops.some(s => s.id === stop))).toBe(true);
+      const specials = variants.filter((item: Variant) => item.stops.some(s => s.id === stop));
+      expect(specials).toHaveLength(1);
+      const pattern = specials[0].id;
       const read = async (date: string, extra = '') =>
-        (await lookup(`resource=timetable&route=8431&pattern=${pattern}&date=${date}${extra}`)).json();
+        (await lookup(`resource=timetable&group=1&route=8431&pattern=${pattern}&date=${date}${extra}`)).json();
       const data = await read('2026-12-03');
       const variant = data.variants.find((row: { id: string }) => row.id === pattern);
       expect(variant.special).toBe(true);
@@ -123,7 +144,7 @@ describe('All-network catalogue', () => {
     expect(payload.meta).toMatchObject({ source: 'UNAVAILABLE', gpsAvailable: false });
   });
   it('projects selected bus-trip times to downstream stops without calling them live', async () => {
-    const pattern = networkPatterns.find(item => item.id === 'td:569')!;
+    const pattern = n241('1');
     const time = '2026-11-19T01:30:00+08:00';
     const params = new URLSearchParams({ resource: 'trip-progress', pattern: pattern.id, board: '1', time });
     const { data } = await (await lookup(params.toString())).json();
@@ -132,7 +153,7 @@ describe('All-network catalogue', () => {
       time: new Date(time).toISOString(), source: 'SELECTED_DEPARTURE' });
     expect(data.slice(1).every((row: { source: string }) => row.source === 'TIMETABLE_ESTIMATE')).toBe(true);
     expect(data.every((row: { time: string }, index: number) => !index || Date.parse(row.time) >= Date.parse(data[index - 1].time))).toBe(true);
-    expect((await lookup('resource=trip-progress&pattern=td%3A569&board=99&time=invalid')).status).toBe(400);
+    expect((await lookup('resource=trip-progress&pattern=' + encodeURIComponent(pattern.id) + '&board=99&time=invalid')).status).toBe(400);
   });
   it('finds departures leaving from the opposite direction at a route terminal', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-13T10:25:00+08:00'));
@@ -195,7 +216,7 @@ describe('All-network catalogue', () => {
   });
   it('lists all N241 trips in the selected direction, including estimated arrivals at the final stop', async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date('2026-11-13T23:55:00+08:00'));
-    const route = '1437', pattern = 'td:569', date = '2026-11-14';
+    const route = '1437', pattern = n241('1').id, date = '2026-11-14';
     const first = { route, pattern, stop: '4175', position: '0' };
     const stopCount = networkPatterns.find(row => row.id === pattern)!.s.length;
     const last = { route, pattern, stop: '9440', position: String(stopCount - 1) };
@@ -218,7 +239,7 @@ describe('All-network catalogue', () => {
     expect(enrichTerminalArrivals).toHaveBeenCalled();
     params.set('scope', 'stop');
     expect((await (await lookup(params.toString())).json()).data).toEqual([]);
-    params.set('scope', 'route-stop'); params.set('pattern', 'td:570');
+    params.set('scope', 'route-stop'); params.set('pattern', n241('2').id);
     expect((await lookup(params.toString())).status).toBe(400);
 
     params.set('pattern', pattern); params.set('stop', first.stop); params.set('board', '0');

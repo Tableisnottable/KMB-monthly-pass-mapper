@@ -38,7 +38,7 @@ export function searchTimetableRouteGroups(query = '', operator: string | null =
   }
   return Array.from(groups.values(), match => {
     const variants = routeGroups.get(routeServiceKey(match.operator, match.number, match.mode, match.id))!;
-    const primary = variants.find(route => !isSpecialBusPattern(route.operator, route.id, '')) ?? variants[0];
+    const primary = variants.find(route => !isSpecialBusPattern(route.operator, route.id)) ?? variants[0];
     return { ...primary, routeIds: variants.map(route => route.id) };
   });
 }

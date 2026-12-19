@@ -1,3 +1,5 @@
+import { networkStops } from './transportNetwork';
+import { matchesBusService } from './routeService';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -88,8 +90,14 @@ describe('Physical route geometry', () => {
     expect(evaluateStreetPath(route, { ...DEFAULT_PREFERENCES, roads: { cht: 'prefer' } }, geometry).preferenceCost).toBe(-120);
     expect(evaluateStreetPath(otherRoute, { ...DEFAULT_PREFERENCES, roads: { cht: 'prefer' } }, geometry).preferenceCost).toBe(0);
   });
-  it.each(['td:1671','td:609','td:285'])('uses detailed official road alignments for %s', async id => {
-    const i = networkPatterns.findIndex(p => p.id === id), p = networkPatterns[i];
+  it.each([
+    ['CTB', 'A23', '1', '1408', '929'],
+    ['LWB', 'A31', '1', '9659', '10000034'],
+    ['KMB', '44', '2', '10000161', '9464'],
+  ])('uses detailed official road alignments for %s %s', async (operator, number, direction, from, to) => {
+    const i = networkPatterns.findIndex(p => matchesBusService(p, networkRoutes, networkStops, operator, number, direction, from, to));
+    expect(i).toBeGreaterThanOrEqual(0);
+    const p = networkPatterns[i];
     const result = await transitGeometry(i, 0, p.s.length - 1);
     expect(result.source).toBe('TD_CSDI'); expect(result.paths[0].length).toBeGreaterThan(p.s.length * 3);
   });

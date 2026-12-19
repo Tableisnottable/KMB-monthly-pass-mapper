@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
       patterns: group.flatMap(routeIndex => networkPatterns.flatMap((pattern, index) => {
         if (pattern.r !== routeIndex) return [];
         const id = networkRoutes[routeIndex][0];
-        return [{ id: pattern.id, routeId: id, index, direction: pattern.d, special: isSpecialBusPattern(route[1], id, pattern.id),
+        return [{ id: pattern.id, routeId: id, index, direction: pattern.d, special: isSpecialBusPattern(route[1], id, pattern),
           stops: pattern.s.map((stop, position) => ({ ...networkStop(stop, locale),
             boarding: pattern.p[position] === 0 && position < pattern.s.length - 1,
             ...normalAdultFare(routeIndex, stop, pattern.s.at(-1)!) })) }];

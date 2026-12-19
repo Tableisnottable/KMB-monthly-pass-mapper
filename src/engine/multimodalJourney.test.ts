@@ -124,7 +124,8 @@ describe('Multimodal connectivity', () => {
   }, 20000);
 
   it('does not use a direct ferry to prune alternatives that must include a minibus', () => {
-    const p = networkPatterns.find(p => p.id === 'td:3530')!;
+    const p = networkPatterns.find(p => networkRoutes[p.r][1] === 'FERRY' && p.d === '1'
+      && networkStops[p.s[0]][0] === '101326' && networkStops[p.s.at(-1)!][0] === '101125')!;
     const result = findMultimodalJourneys(point(networkStops[p.s[0]]), point(networkStops[p.s.at(-1)!]), noon, 'en', false, false,
       { requiredModes: ['MINIBUS'], limits: { transfers: 1, walk: null, ride: null, wait: null, change: null } });
     const compliant = result.routes.filter(route => route.legs.some(leg => leg.mode === 'MINIBUS'));

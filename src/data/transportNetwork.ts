@@ -10,6 +10,8 @@ import { addLongWinSpecialServices } from './longWinSpecialServices';
 export type NetworkStop = [id: string, zh: string, en: string, lat: number, lng: number, code: string, mode: string];
 export type NetworkRoute = [id: string, operator: string, number: string, zh: string, en: string, mode: string];
 export interface NetworkPattern {
+  /** Operator identity for matching live ETAs, independent of the TD import order. */
+  longWinServiceId?: string;
   id: string;
   r: number;
   d: string;

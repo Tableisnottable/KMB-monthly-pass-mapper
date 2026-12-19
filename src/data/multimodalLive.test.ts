@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { matchesBusService } from './routeService';
 import { networkPatterns, networkRoutes, networkStop, networkStops } from './transportNetwork';
 import { busDestinationMatches, enrichJourneyArrivals, enrichTerminalArrivals, providerTimestamp } from './multimodalLive';
 import type { Route } from '../engine/UpgradedScoringEngine';
@@ -8,6 +9,13 @@ import { retimeConnections } from '../engine/multimodalJourney';
 
 vi.mock('./hkTransitApi', () => ({ getKmbStops: vi.fn(async () => []), getKmbStopEta: vi.fn(async () => []), getCitybusEta: vi.fn(async () => []) }));
 vi.mock('./kmbRouteStopsStatic', () => ({ getStaticKmbStopVariants: vi.fn(() => []), getStaticKmbRouteStops: vi.fn(() => undefined) }));
+function serviceIndex(operator: string, number: string, direction: string, origin: string, destination: string) {
+  const index = networkPatterns.findIndex(pattern => matchesBusService(pattern, networkRoutes, networkStops,
+    operator, number, direction, origin, destination));
+  expect(index, `${operator} ${number} ${direction} ${origin} → ${destination}`).toBeGreaterThanOrEqual(0);
+  return index;
+}
+
 const now = new Date('2026-11-13T04:00:00Z');
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -24,8 +32,8 @@ function railRoute(): Route {
 
 describe('Official live arrivals', () => {
   it('recognizes operator termini without the snapshot bus-terminus suffix and keeps directions distinct', () => {
-    const outbound = networkPatterns.findIndex(pattern => pattern.id === 'td:534');
-    const inbound = networkPatterns.findIndex(pattern => pattern.id === 'td:535');
+    const outbound = serviceIndex('KMB', '968', '1', '9965', '1334');
+    const inbound = serviceIndex('KMB', '968', '2', '1334', '9965');
     expect(busDestinationMatches(outbound, '銅鑼灣(天后)')).toBe(true);
     expect(busDestinationMatches(inbound, '元朗(西)')).toBe(true);
     expect(busDestinationMatches(inbound, '元朗(西)總站')).toBe(true);
@@ -56,9 +64,11 @@ describe('Official live arrivals', () => {
     expect(route.legs![0].realtimeEta?.etaMinutes).toBe(departure!.minutes);
   });
   it.each([
-    { routeNumber: '970', short: 'td:1639', full: 'td:786', shortDest: '旺角（弼街）', fullDest: '蘇屋邨' },
-    { routeNumber: '970X', short: 'td:1711', full: 'td:937', shortDest: '旺角', fullDest: '長沙灣（甘泉街）' },
-  ])('matches $routeNumber destinations to their own timetable and excludes short turns from longer journeys', async ({ routeNumber, short, full, shortDest, fullDest }) => {
+    { routeNumber: '970', origin: '10370', terminus: '4097', shortDest: '旺角（弼街）', fullDest: '蘇屋邨' },
+    { routeNumber: '970X', origin: '505', terminus: '10000004', shortDest: '旺角', fullDest: '長沙灣（甘泉街）' },
+  ])('matches $routeNumber destinations to their own timetable and excludes short turns from longer journeys', async ({ routeNumber, origin, terminus, shortDest, fullDest }) => {
+    const short = networkPatterns[serviceIndex('CTB', routeNumber, '1', origin, '752')].id;
+    const full = networkPatterns[serviceIndex('CTB', routeNumber, '1', origin, terminus)].id;
     const makeRoute = (id: string, terminal = false): Route => {
       const index = networkPatterns.findIndex(pattern => pattern.id === id), pattern = networkPatterns[index];
       const last = pattern.s.length - 1, board = terminal ? last : 0;

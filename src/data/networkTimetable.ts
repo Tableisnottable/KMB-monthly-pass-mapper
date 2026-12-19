@@ -304,7 +304,7 @@ export function routeTimetable(routeId: string, serviceDate: string, patternId?:
     const duration = sampleWindow?.[4] ?? pattern.t.at(-1) ?? 0;
     const route = networkRoutes[pattern.r];
     return { id: pattern.id, routeId: route[0], direction: pattern.d,
-      special: isSpecialBusPattern(route[1], route[0], pattern.id), origin: networkStops[pattern.s[0]],
+      special: isSpecialBusPattern(route[1], route[0], pattern), origin: networkStops[pattern.s[0]],
       destination: networkStops[pattern.s[pattern.s.length - 1]],
       activeOnDate: activeWindows.length > 0, entryCount: activeWindows.length,
       stops: pattern.s.map((stop, position) => ({ id: networkStops[stop][0], nameTc: networkStops[stop][1], nameEn: networkStops[stop][2], position,

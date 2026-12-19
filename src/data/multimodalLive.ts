@@ -221,7 +221,7 @@ function matchBusStops(leg: Segment, stops: TransitStopRecord[], citybus: boolea
 
 async function resolveBusStop(leg: Segment, stops: TransitStopRecord[], citybus: boolean) {
   const pattern = networkPatterns[leg.networkPattern!];
-  const special = citybus ? undefined : longWinSpecialService(pattern.id);
+  const special = citybus || !pattern.longWinServiceId ? undefined : longWinSpecialService(pattern.longWinServiceId);
   if (!special) return matchBusStops(leg, stops, citybus);
   const sequence = getStaticKmbRouteStops('E32A', special.bound, special.serviceType)
     ?? (await getKmbRouteStops('E32A', special.bound, special.serviceType)).slice().sort((a, b) => Number(a.seq) - Number(b.seq));

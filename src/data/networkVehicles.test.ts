@@ -1,9 +1,10 @@
+import { matchesBusService } from './routeService';
 import { describe, expect, it } from 'vitest';
-import { networkPatterns, stopOffset } from './transportNetwork';
+import { networkPatterns, networkRoutes, networkStops, stopOffset } from './transportNetwork';
 import { scheduledBusRuns } from './networkVehicles';
 import { patternTimetable } from './networkTimetable';
 
-const index = networkPatterns.findIndex(pattern => pattern.id === 'td:569');
+const index = networkPatterns.findIndex(pattern => matchesBusService(pattern, networkRoutes, networkStops, 'KMB', 'N241', '1', '4175', '9440'));
 describe('Timetable-based buses on the map', () => {
   it('shows N241 trips still running after midnight, preserving the selected direction', () => {
     const rows = scheduledBusRuns(index, new Date('2026-11-19T01:15:00+08:00'));
@@ -11,7 +12,7 @@ describe('Timetable-based buses on the map', () => {
     expect(rows.map(row => row.departureTime)).toEqual(['2026-11-18T16:30:00.000Z', '2026-11-18T17:00:00.000Z']);
     expect(rows[0].arrivalTime).toBe('2026-11-18T17:54:00.000Z');
     expect(rows[0].stopOffsetsMinutes.at(-1)).toBe(84);
-    expect(rows.every(row => row.id.startsWith('td:569:'))).toBe(true);
+    expect(rows.every(row => row.id.startsWith(networkPatterns[index].id + ':'))).toBe(true);
     expect(scheduledBusRuns(index, new Date('2026-11-19T12:00:00+08:00'))).toEqual([]);
   });
   it('includes imminent departures for map ticks and excludes completed trips', () => {
