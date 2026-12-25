@@ -363,7 +363,7 @@ export function JourneyPlanner({ initialRoutes, locale = 'zh' }: { initialRoutes
     <div className="planner-filter-bar" role="group" aria-label={copy(locale, '行程篩選器', 'Journey filters')}>
       {filterSections.map(([id, zh, en, count]) => <button type="button" key={id} className={count ? 'filter-chip is-active' : 'filter-chip'}
         aria-haspopup="dialog" onClick={() => openSettings(id)}>{copy(locale, zh, en)}{Boolean(count) && <small>{count}</small>}<PlannerIcon name="chevron" size={12} /></button>)}
-      <button type="button" className="filter-reset" disabled={!settingsChanged} onClick={() => applySettings(defaultSettings())}>{copy(locale, '重設', 'Reset')}</button>
+      {settingsChanged && <button type="button" className="filter-reset" onClick={() => applySettings(defaultSettings())}>{copy(locale, '重設', 'Reset')}</button>}
     </div>
     {refining && <p className="search-refining" role="status">{copy(locale, '正在補齊路線及即時班次…', 'Adding routes and live departures…')}</p>}
     {error && <p className="planner-notice notice-error" role="alert">{error}</p>}

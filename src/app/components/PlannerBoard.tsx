@@ -67,13 +67,15 @@ function JourneyRow({ route, locale, onSelect, selected = false }: { route: Scor
   return <button type="button" className={'route-option' + (ended ? ' ended' : '') + (selected ? ' is-selected' : '')} onClick={onSelect} aria-pressed={selected}
     aria-label={journeyMinutes(route) + ' minute journey, ' + route.legs.map(leg => leg.routeNumber || leg.mode).join(', ') + ', ' + copy(locale, '步行 ', 'Walk ') + totalWalkMinutes(route) + ' min, ' + copy(locale, '普通成人 ', 'Normal adult ') + fareLabel(route, locale) + ', ' + copy(locale, '所選 ', 'Selected ') + (selectedLabel ?? profile) + ' ' + selectedPrice}>
     {selected && <span className="route-selected-label"><PlannerIcon name="pin" size={13} />{copy(locale, '已選', 'Selected')}</span>}
-    <span className="route-option-top"><RouteSymbols route={route} locale={locale} /><span className="route-duration">{live && !ended && <PlannerIcon name="signal" size={17} />}{journeyMinutes(route)}<small>min</small></span></span>
+    <span className="route-option-top"><RouteSymbols route={route} locale={locale} /><span className="route-duration">{live && !ended && <span className="live-pulse-dot" aria-hidden="true" />}{journeyMinutes(route)}<small>min</small></span></span>
+    <span className="route-option-meta">
+      {route.departureTime && route.arrivalTime && <span className="route-clock-line">{hongKongTimeLabel(route.departureTime)} → {hongKongTimeLabel(route.arrivalTime)} <small>HKT</small></span>}
+      <WalkTime routes={[route]} locale={locale} /><CorridorLabels route={route} locale={locale} />
+    </span>
     <FareComparison routes={[route]} locale={locale} profile={profile} selectedLabel={selectedLabel} />
-    <WalkTime routes={[route]} locale={locale} /><CorridorLabels route={route} locale={locale} />
-    {route.departureTime && route.arrivalTime && <span className="route-clock-line">{hongKongTimeLabel(route.departureTime)} → {hongKongTimeLabel(route.arrivalTime)} <small>HKT</small></span>}
     <span className="route-service-line">{ended ? <span className="service-ended">{copy(locale, '暫無班次', 'No upcoming service')}</span>
       : isWalk ? copy(locale, '全程步行', 'Walk all the way')
-        : live ? <><PlannerIcon name="signal" size={13} /><span>{copy(locale, '約 ', 'in ')}{Math.max(0, Math.ceil(first.realtimeEta!.etaMinutes))} {copy(locale, '分鐘到站', 'min from')} {first.originStop?.name}</span><DepartureBadge departure={first.liveDepartures?.[0] ?? { status: 'LIVE' }} locale={locale} /></>
+        : live ? <><span className="live-pulse-dot" aria-hidden="true" /><span>{copy(locale, '約 ', 'in ')}{Math.max(0, Math.ceil(first.realtimeEta!.etaMinutes))} {copy(locale, '分鐘到站', 'min from')} {first.originStop?.name}</span><DepartureBadge departure={first.liveDepartures?.[0] ?? { status: 'LIVE' }} locale={locale} /></>
           : first?.serviceStatus === 'UNVERIFIED' ? <span>{copy(locale, '班次未能核實 · 時間估算', 'Service unverified · estimated times')}</span>
             : first?.departureTime ? <span><DepartureBadge departure={first.liveDepartures?.[0] ?? { status: 'TIMETABLE' }} locale={locale} /> {copy(locale, '上車 ', 'Board at ')}{hongKongTimeLabel(first.departureTime)}</span>
               : <span>{copy(locale, '班距約 ', 'Every ')}{first?.scheduledIntervalMinutes ?? 12} min</span>}</span>
@@ -93,13 +95,15 @@ function JourneyChoiceGroup({ group, locale, onSelect, onPreview, selectedId }: 
         {selectedRoute && <span className="route-selected-label"><PlannerIcon name="pin" size={13} />{copy(locale, '已選', 'Selected')}</span>}</span>
       <span className="route-option-top"><span className="combined-option-count">{group.routes.length} {copy(locale, '個行程', 'journeys')}</span>
         <span className="route-duration">{groupDurationLabel(group)}<small>min</small></span></span>
-      <FareComparison routes={group.routes} locale={locale} profile={profile} selectedLabel={selectedLabel} />
-      <WalkTime routes={group.routes} locale={locale} /><CorridorLabels route={best} locale={locale} />
       <span className="combined-route-symbols">{choices ? <RouteSymbols route={best} locale={locale} choices={choices} compact />
         : group.routes.map((route, index) => <span className="combined-complete-path" key={route.id}>{index > 0 && <small>{copy(locale, '或', 'or')}</small>}<RouteSymbols route={route} locale={locale} /></span>)}</span>
+      <span className="route-option-meta">
+        {best.departureTime && best.arrivalTime && <span className="route-clock-line">{copy(locale, '首選 ', 'Top option ')}{hongKongTimeLabel(best.departureTime)} → {hongKongTimeLabel(best.arrivalTime)} <small>HKT</small></span>}
+        <WalkTime routes={group.routes} locale={locale} /><CorridorLabels route={best} locale={locale} />
+      </span>
+      <FareComparison routes={group.routes} locale={locale} profile={profile} selectedLabel={selectedLabel} />
       <span className="combined-stop-pair">{best.legs[0].originStop?.name} → {best.legs.at(-1)?.destinationStop?.name}</span>
       {selectedRoute && <span className="combined-selected-journey">{copy(locale, '地圖行程：', 'Map journey: ')}{selectedRoute.legs.map(leg => leg.routeNumber || modeLabel(leg.mode, locale)).join(' → ')}</span>}
-      {best.departureTime && best.arrivalTime && <span className="route-clock-line">{copy(locale, '首選 ', 'Top option ')}{hongKongTimeLabel(best.departureTime)} → {hongKongTimeLabel(best.arrivalTime)} <small>HKT</small></span>}
       <span className="combined-expand-label">{copy(locale, '選擇行程', 'Choose journey')}<PlannerIcon name="chevron" size={13} /></span>
     </summary>
     <div className="combined-journey-options" role="group" aria-label={copy(locale, '選擇完整行程', 'Choose a complete journey')}>

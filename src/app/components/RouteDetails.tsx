@@ -50,7 +50,6 @@ export function RouteDetails({ route, locale, weights = DEFAULT_WEIGHTS, profile
         <span className="step-marker step-operator-marker" style={routeBadgeStyle(legOperator(leg), leg.routeNumber)}><PlannerIcon name={modeIcon(leg.mode)} size={16} /></span>
         <div><strong>{leg.mode === 'WALK' ? copy(locale, '步行', 'Walk') : operatorName(legOperator(leg), locale) + ' · ' + (leg.routeNumber || modeLabel(leg.mode, locale))} {leg.mode !== 'WALK' && <DepartureBadge departure={leg.liveDepartures?.[0] ?? { status: leg.serviceStatus ?? 'UNVERIFIED' }} locale={locale} />}</strong>
           <small>{leg.originStop?.name} → {leg.destinationStop?.name}</small>
-          {leg.mode === 'SUBWAY' && <small><a className="departure-timetable-link" href="https://www.pokeguide.com/" target="_blank" rel="noreferrer">{copy(locale, '用 Pokeguide 查車廂及車門', 'Find carriage and door in Pokeguide')} ↗</a></small>}
           {leg.routeName && <small>{leg.routeName}</small>}
           {leg.departureTime && leg.arrivalTime && <small>{hongKongTimeLabel(leg.departureTime)} → {hongKongTimeLabel(leg.arrivalTime)} HKT</small>}
           {leg.mode !== 'WALK' && leg.fareStatus !== 'UNAVAILABLE' && <small className="leg-adult-fare">{copy(locale, '無月票 ', 'Without pass ')}HK${(leg.fare ?? 0).toFixed(2)}{leg.fareStatus === 'FULL_FARE' ? ' · ' + copy(locale, '全程票價上限', 'full-fare upper bound') : leg.fare === 0 ? ' · ' + copy(locale, '已包括在鐵路票價內', 'included in rail fare') : ''}</small>}
@@ -64,7 +63,10 @@ export function RouteDetails({ route, locale, weights = DEFAULT_WEIGHTS, profile
           </>}
           {leg.serviceStatus === 'UNVERIFIED' && <small>{copy(locale, '此路段服務未能核實，請向營辦商確認。', 'Service on this leg is unverified. Confirm with the operator.')}</small>}
           {leg.serviceStatus === 'TIMETABLE' && <small>{copy(locale, '按官方時間表估算，並非即時到站預報。', 'Based on the published timetable, not a live arrival prediction.')}</small>}
-          {leg.networkRouteId && <small><a className="departure-timetable-link" href={'/timetables?' + new URLSearchParams({ lang: locale, route: leg.networkRouteId, ...(leg.networkPatternId && leg.originStop ? { pattern: leg.networkPatternId, stop: leg.originStop.id } : {}) })}>{copy(locale, '完整班次時間表', 'Full timetable')}</a></small>}
+          {(leg.networkRouteId || leg.mode === 'SUBWAY') && <small className="leg-links-row">
+            {leg.networkRouteId && <a className="departure-timetable-link" href={'/timetables?' + new URLSearchParams({ lang: locale, route: leg.networkRouteId, ...(leg.networkPatternId && leg.originStop ? { pattern: leg.networkPatternId, stop: leg.originStop.id } : {}) })}>{copy(locale, '完整班次時間表', 'Full timetable')}</a>}
+            {leg.mode === 'SUBWAY' && <a className="departure-timetable-link" href="https://www.pokeguide.com/" target="_blank" rel="noreferrer">{copy(locale, '用 Pokeguide 查車廂及車門', 'Find carriage and door in Pokeguide')} ↗</a>}
+          </small>}
           {leg.fareStatus === 'UNAVAILABLE' && <small>{copy(locale, '此路段票價未有資料。', 'Fare data for this leg is unavailable.')}</small>}
           {index < route.legs.length - 1 && <small className="transfer-note">{copy(locale, '在此轉乘；全程轉乘步行約', 'Change here; total transfer walking about')} {transferWalk} min</small>}
         </div>

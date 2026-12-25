@@ -1,4 +1,5 @@
 import './globals.css';
+import './citymapper-theme.css';
 import 'leaflet/dist/leaflet.css';
 import type { Metadata, Viewport } from 'next';
 import { PwaRegistration } from './components/PwaRegistration';
@@ -12,7 +13,7 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: 'Transit Compass', statusBarStyle: 'default' },
 };
 
-export const viewport: Viewport = { themeColor: '#2e9127', width: 'device-width', initialScale: 1 };
+export const viewport: Viewport = { themeColor: '#ffffff', width: 'device-width', initialScale: 1 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
