@@ -36,9 +36,12 @@ describe('All-network catalogue', () => {
   it('reports the actual snapshot coverage', async () => {
     const response = await lookup('resource=coverage');
     const data = await response.json();
-    expect(data.counts.operators.GMB).toBe(779);
-    expect(data.counts.operators.FERRY).toBe(58);
-    expect(data.counts.operators.MTR).toBe(10);
+    const expected: Record<string, number> = {};
+    for (const row of networkRoutes) expected[row[1]] = (expected[row[1]] ?? 0) + 1;
+    expect(data.counts.operators).toEqual(expected);
+    expect(data.counts.operators.GMB).toBeGreaterThan(0);
+    expect(data.counts.operators.FERRY).toBeGreaterThan(0);
+    expect(data.counts.operators.MTR).toBeGreaterThan(0);
   });
   it('preserves regional minibuses that share a route number', async () => {
     const { data } = await (await lookup('resource=routes&operator=GMB&q=1&limit=500')).json();
