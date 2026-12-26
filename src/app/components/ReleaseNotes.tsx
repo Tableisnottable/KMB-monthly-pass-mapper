@@ -6,9 +6,6 @@ import { copy, type PlannerLocale } from './plannerUi';
 export function ReleaseNotes({ locale }: { locale: PlannerLocale }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    try { if (localStorage.getItem('compass-release-seen') !== APP_VERSION) setOpen(true); } catch { /* Manual version button remains available. */ }
-  }, []);
   useEffect(() => { if (open) dialog.current?.showModal(); else dialog.current?.close(); }, [open]);
   function close() {
     setOpen(false);
