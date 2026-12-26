@@ -1646,6 +1646,106 @@ button.departure-choice:hover {
   display: none;
 }
 
+.map-selection-sheet {
+  border: 1px solid var(--cm-border);
+  border-radius: var(--cm-radius-lg);
+  box-shadow: var(--cm-shadow-lg);
+  color: var(--cm-ink);
+}
+
+.map-selection-sheet > div button {
+  background: var(--cm-surface-subtle);
+  border: 1px solid var(--cm-border);
+  color: var(--cm-ink);
+  border-radius: 10px;
+}
+
+.map-selection-sheet > div button:nth-child(2) {
+  background: var(--cm-green);
+  border-color: var(--cm-green);
+  color: #fff;
+}
+
+.map-pin-eta-panel {
+  display: block !important;
+  margin-top: 10px !important;
+  padding-top: 10px;
+  border-top: 1px solid var(--cm-border);
+}
+
+.map-pin-eta-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 36px !important;
+  padding: 6px 10px !important;
+  border-radius: 999px !important;
+  background: var(--cm-green-soft) !important;
+  border: 1px solid #9dddb5 !important;
+  color: var(--cm-green-hover) !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+}
+
+.map-pin-eta-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.map-pin-eta-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--cm-surface-subtle);
+  font-size: 12px;
+}
+
+.map-pin-eta-route {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--cm-ink);
+  color: #fff;
+  font-weight: 800;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-pin-eta-dest {
+  color: var(--cm-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-pin-eta-list strong {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--cm-ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.map-pin-eta-list strong.is-live {
+  color: var(--cm-green-hover);
+}
+
+.map-pin-eta-note {
+  margin: 8px 0 0;
+  color: var(--cm-ink-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
 .map-tool {
   width: 40px;
   height: 40px;
