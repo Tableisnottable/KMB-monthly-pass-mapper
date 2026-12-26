@@ -90,15 +90,20 @@ export interface CitybusStopEtaRecord extends CitybusEtaRecord {
   data_timestamp: string;
 }
 
+const isBrowserRuntime = () =>
+  typeof window !== 'undefined'
+  || typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope !== 'undefined';
+
 async function fetchJson<T>(url: string): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (!isBrowserRuntime()) {
+      headers['User-Agent'] = 'KMB-Monthly-Pass-Mapper/1.0';
+    }
     const response = await fetch(url, {
-      headers: {
-        Accept: 'application/json',
-        'User-Agent': 'KMB-Monthly-Pass-Mapper/1.0',
-      },
+      headers,
       signal: controller.signal,
       cache: 'no-store',
     });
@@ -125,14 +130,65 @@ export async function getCitybusRoutes() {
   return payload.data;
 }
 
+const KMB_STOPS_TTL_MS = 24 * 3600_000;
+const KMB_STOPS_CACHE_NAME = 'transit-compass-static-v1';
+const KMB_STOPS_CACHE_KEY = 'https://data.etabus.gov.hk/v1/transport/kmb/stop/?tc_cache=v1';
 let kmbStops: { expires: number; data: TransitStopRecord[] } | undefined;
 let kmbStopsLoading: Promise<TransitStopRecord[]> | undefined;
+
+async function readPersistentKmbStops(): Promise<{ data: TransitStopRecord[]; cachedAt: number } | undefined> {
+  if (!isBrowserRuntime() || typeof globalThis.caches?.open !== 'function') return undefined;
+  try {
+    const cache = await globalThis.caches.open(KMB_STOPS_CACHE_NAME);
+    const hit = await cache.match(KMB_STOPS_CACHE_KEY);
+    if (!hit) return undefined;
+    const cachedAt = Number(hit.headers.get('x-tc-cached-at') ?? '0');
+    const data = (await hit.json()) as TransitStopRecord[];
+    return Array.isArray(data) && data.length > 0 ? { data, cachedAt } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function writePersistentKmbStops(data: TransitStopRecord[]): Promise<void> {
+  if (!isBrowserRuntime() || typeof globalThis.caches?.open !== 'function' || !data.length) return;
+  try {
+    const cache = await globalThis.caches.open(KMB_STOPS_CACHE_NAME);
+    await cache.put(
+      KMB_STOPS_CACHE_KEY,
+      new Response(JSON.stringify(data), {
+        headers: {
+          'Content-Type': 'application/json',
+          'x-tc-cached-at': String(Date.now()),
+        },
+      }),
+    );
+  } catch { /* Storage may be full or disabled. */ }
+}
+
+function refreshKmbStops(): Promise<TransitStopRecord[]> {
+  if (!kmbStopsLoading) {
+    kmbStopsLoading = fetchJson<{ data: TransitStopRecord[] }>(`${HK_TRANSIT_API.kmb}/stop/`)
+      .then(payload => {
+        kmbStops = { expires: Date.now() + KMB_STOPS_TTL_MS, data: payload.data };
+        void writePersistentKmbStops(payload.data);
+        return payload.data;
+      })
+      .finally(() => { kmbStopsLoading = undefined; });
+  }
+  return kmbStopsLoading;
+}
+
 export async function getKmbStops() {
   if (kmbStops && kmbStops.expires > Date.now()) return kmbStops.data;
-  if (!kmbStopsLoading) kmbStopsLoading = fetchJson<{ data: TransitStopRecord[] }>(`${HK_TRANSIT_API.kmb}/stop/`)
-    .then(payload => { kmbStops = { expires: Date.now() + 3600_000, data: payload.data }; return payload.data; })
-    .finally(() => { kmbStopsLoading = undefined; });
-  return kmbStopsLoading;
+  const persisted = await readPersistentKmbStops();
+  if (persisted) {
+    const fresh = Date.now() - persisted.cachedAt < KMB_STOPS_TTL_MS;
+    kmbStops = { expires: fresh ? persisted.cachedAt + KMB_STOPS_TTL_MS : Date.now() + 60_000, data: persisted.data };
+    if (!fresh) void refreshKmbStops().catch(() => {});
+    return persisted.data;
+  }
+  return refreshKmbStops();
 }
 
 export async function getCitybusStops() {

@@ -1593,9 +1593,17 @@ button.departure-choice:hover {
   box-shadow: var(--cm-shadow-md);
 }
 
-.map-tool:hover {
+.map-pane,
+.journey-map,
+.map-canvas {
+  background: #e9eef0;
+}
+
+.map-tool:hover,
+.map-tool.is-active {
   color: var(--cm-green-hover);
   background: var(--cm-surface-tint);
+  border-color: #9dddb5;
 }
 
 .map-endpoint-flag {
@@ -1634,7 +1642,16 @@ button.departure-choice:hover {
 
   .planner-layout {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(140px, 27dvh) auto minmax(0, 1fr);
+    grid-template-rows: minmax(190px, 32dvh) auto minmax(0, 1fr);
+  }
+
+  .planner-layout:has(.planner-home) {
+    grid-template-rows: minmax(260px, 46dvh) auto minmax(0, 1fr);
+  }
+
+  .planner-layout:has(.trip-panel),
+  .planner-layout.is-navigating {
+    grid-template-rows: minmax(210px, 38dvh) minmax(0, 1fr);
   }
 
   .planner-toolbar {

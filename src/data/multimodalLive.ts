@@ -19,7 +19,7 @@ type LightResponse = { status: number; system_time: string; platform_list?: { ro
 const cache = new Map<string, { expires: number; value: unknown }>();
 const inflight = new Map<string, Promise<unknown>>();
 
-async function officialJson<T>(url: string): Promise<T> {
+async function officialJson<T>(url: string, ttlMs = 20_000): Promise<T> {
   const existing = cache.get(url);
   if (existing && existing.expires > Date.now()) return existing.value as T;
   if (inflight.has(url)) return inflight.get(url) as Promise<T>;
@@ -27,7 +27,7 @@ async function officialJson<T>(url: string): Promise<T> {
     .then(async response => {
       if (!response.ok) throw new Error('Live provider unavailable');
       const value: unknown = await response.json();
-      cache.set(url, { expires: Date.now() + 20_000, value }); return value as T;
+      cache.set(url, { expires: Date.now() + ttlMs, value }); return value as T;
     }).finally(() => inflight.delete(url));
   inflight.set(url, request);
   return request;
@@ -241,7 +241,7 @@ export async function notificationTargets(leg: Segment): Promise<NotificationTar
   if (leg.mode === 'LIGHT_RAIL') return [{ provider: 'LRT', route: leg.routeNumber, stop: origin[0].split(':')[1], destinations: networkStops[pattern.s.at(-1)!].slice(1, 3) as string[] }];
   if (leg.operator === 'GMB') {
     const route = networkRoutes[pattern.r][0];
-    const data = await officialJson<{ data: { route_stops: { stop_id: number; stop_seq: number }[] } }>(`https://data.etagmb.gov.hk/route-stop/${route}/${pattern.d}`);
+    const data = await officialJson<{ data: { route_stops: { stop_id: number; stop_seq: number }[] } }>(`https://data.etagmb.gov.hk/route-stop/${route}/${pattern.d}`, 3600_000);
     const match = data.data.route_stops.find(row => String(row.stop_id) === origin[0]);
     return match ? [{ provider: 'GMB', route, stop: String(match.stop_id), direction: pattern.d, seq: match.stop_seq }] : [];
   }
@@ -256,10 +256,11 @@ export async function notificationTargets(leg: Segment): Promise<NotificationTar
 }
 
 export async function enrichJourneyArrivals(routes: Route[], now = new Date(), scope: ArrivalScope = 'journey'): Promise<void> {
-  let kmbStops: TransitStopRecord[] = [];
-  if (routes.some(r => r.legs?.[0] && ['KMB', 'LWB'].includes(r.legs[0].operator))) {
-    try { kmbStops = await getKmbStops(); } catch { /* Published topology still works offline. */ }
-  }
+  const needsKmbStops = routes.some(r => r.legs?.[0] && ['KMB', 'LWB'].includes(r.legs[0].operator));
+  // Start KMB stop list load in parallel so MTR, LRT, CTB and GMB ETAs never wait on it.
+  const kmbStopsPromise: Promise<TransitStopRecord[]> = needsKmbStops
+    ? getKmbStops().catch(() => [])
+    : Promise.resolve([]);
   const citybusStops = getStaticCitybusStops();
   await Promise.all(routes.map(async route => {
     // Live predictions at the current time do not describe a transfer reached
@@ -295,7 +296,8 @@ export async function enrichJourneyArrivals(routes: Route[], now = new Date(), s
         const operators = leg.networkOperator?.includes('+') ? leg.networkOperator.split('+') : [leg.operator];
         const results = await Promise.allSettled(operators.map(async operator => {
           const citybus = operator === 'CTB';
-          const match = await resolveBusStop(leg, citybus ? citybusStops : kmbStops, citybus);
+          const stops = citybus ? citybusStops : await kmbStopsPromise;
+          const match = await resolveBusStop(leg, stops, citybus);
           if (!match) return [];
           const rows = citybus ? await getCitybusEta(match.stop, leg.routeNumber!) : await getKmbStopEta(match.stop);
           const remark = (r: typeof rows[number]) => [r.rmk_tc, r.rmk_en, 'remarks_tc' in r ? r.remarks_tc : '', 'remarks_en' in r ? r.remarks_en : ''].filter(Boolean).join(' · ');
@@ -314,7 +316,7 @@ export async function enrichJourneyArrivals(routes: Route[], now = new Date(), s
       } else if (leg.operator === 'GMB') {
         const routeId = networkRoutes[pattern.r][0];
         const topology = await officialJson<{ data: { route_stops: { stop_seq: number; stop_id: number }[] } }>(
-          `https://data.etagmb.gov.hk/route-stop/${routeId}/${pattern.d}`);
+          `https://data.etagmb.gov.hk/route-stop/${routeId}/${pattern.d}`, 3600_000);
         const sequence = topology.data.route_stops;
         const position = sequence.findIndex((s, i) => String(s.stop_id) === origin[0]
           && sequence.slice(i + 1).some(next => String(next.stop_id) === leg.destinationStop!.id));

@@ -14,7 +14,19 @@ import { useLiveLocation } from './useLiveLocation';
 import { appendJourneyVias } from '../../domain/journeyVia';
 import type { RoutePreferences } from '../../domain/routePreferences';
 
-type MapState = { map: Leaflet.Map; L: typeof Leaflet; routeLayer: Leaflet.LayerGroup; locationLayer: Leaflet.LayerGroup };
+type MapState = { map: Leaflet.Map; L: typeof Leaflet; routeLayer: Leaflet.LayerGroup; locationLayer: Leaflet.LayerGroup; tileLayer?: Leaflet.TileLayer };
+type BasemapStyle = 'light' | 'street';
+const createBasemap = (L: typeof Leaflet, style: BasemapStyle) =>
+  style === 'light'
+    ? L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+        maxZoom: 20,
+        subdomains: 'abcd',
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+      })
+    : L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      });
 const fitPadding = (element: HTMLDivElement | null): Leaflet.PointTuple => [
   Math.min(55, (element?.clientWidth ?? 550) * .1), Math.min(55, (element?.clientHeight ?? 550) * .12),
 ];
@@ -43,6 +55,7 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
   useEffect(() => { navigationActive.current = navigating; if (navigating) setPendingPin(null); }, [navigating]);
   const [message, setMessage] = useState('');
   const [tileError, setTileError] = useState(false);
+  const [basemap, setBasemap] = useState<BasemapStyle>('light');
   const [gpsEnabled, setGpsEnabled] = useState(false);
   const gps = useLiveLocation(gpsEnabled && !navigating);
   const position = navigating ? followPosition : gps.position;
@@ -62,13 +75,20 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
       map.on('click', (event: Leaflet.LeafletMouseEvent) => {
         if (!navigationActive.current) setPendingPin({ lat: event.latlng.lat, lng: event.latlng.lng });
       });
-      const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      }).addTo(map);
-      tiles.on('tileerror', () => setTileError(true));
-      tiles.on('tileload', () => setTileError(false));
+      const tiles = createBasemap(L, 'light').addTo(map);
+      let lightErrors = 0;
+      let lightLoaded = false;
+      tiles.on('tileload', () => { lightLoaded = true; setTileError(false); });
+      tiles.on('tileerror', () => {
+        lightErrors += 1;
+        if (!lightLoaded && lightErrors >= 3) {
+          setBasemap('street');
+        } else {
+          setTileError(true);
+        }
+      });
       L.control.zoom({ position: 'bottomright' }).addTo(map);
-      state.current = { map, L, routeLayer: L.layerGroup().addTo(map), locationLayer: L.layerGroup().addTo(map) };
+      state.current = { map, L, routeLayer: L.layerGroup().addTo(map), locationLayer: L.layerGroup().addTo(map), tileLayer: tiles };
       resize = new ResizeObserver(() => {
         map.invalidateSize();
         if (!navigationCentered.current && journeyBounds.current && container.current?.clientWidth && container.current.clientHeight) {
@@ -82,6 +102,17 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
     // Map creation happens once; subsequent language changes do not reset the view.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const current = state.current;
+    if (!ready || !current) return;
+    setTileError(false);
+    current.tileLayer?.remove();
+    const tiles = createBasemap(current.L, basemap).addTo(current.map);
+    tiles.on('tileerror', () => setTileError(true));
+    tiles.on('tileload', () => setTileError(false));
+    current.tileLayer = tiles;
+  }, [ready, basemap]);
 
   useEffect(() => {
     if (!pendingPin || !ready || !state.current) return;
@@ -225,6 +256,7 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
       }}>{copy(locale, zh, en)}</button>)}</div>
     </div>}
     <div className="map-tools">{!navigating && <button className={'map-tool' + (gpsEnabled ? ' gps-active' : '')} onClick={locate} disabled={!ready} aria-pressed={gpsEnabled} aria-label={gpsEnabled ? copy(locale, '停止即時 GPS', 'Stop live GPS') : copy(locale, '顯示即時 GPS', 'Show live GPS')}><PlannerIcon name="locate" size={20} /></button>}
+      <button type="button" className={'map-tool' + (basemap === 'street' ? ' is-active' : '')} disabled={!ready} onClick={() => setBasemap(value => value === 'light' ? 'street' : 'light')} title={basemap === 'light' ? copy(locale, '切換詳細街道圖', 'Switch to street map') : copy(locale, '切換簡潔淺色地圖', 'Switch to clean light map')} aria-label={basemap === 'light' ? copy(locale, '切換詳細街道圖', 'Switch to street map') : copy(locale, '切換簡潔淺色地圖', 'Switch to clean light map')}><PlannerIcon name="layers" size={19} /></button>
       <button className="map-tool" aria-label={copy(locale, '返回香港全境', 'Reset Hong Kong map')} onClick={() => state.current?.map.setView([22.303, 114.164], 14)}><PlannerIcon name="compass" size={20} /></button></div>
     {!ready && !message && <div className="map-loading"><span className="planner-spinner" />{copy(locale, '正在載入地圖…', 'Loading the map…')}</div>}
     {gpsEnabled && !navigating && <div className="map-gps-status" role="status">{gps.status === 'live' ? copy(locale, '即時 GPS · 精確度約 ', 'Live GPS · accuracy about ') + Math.round(gps.position?.coords.accuracy ?? 0) + ' m'
