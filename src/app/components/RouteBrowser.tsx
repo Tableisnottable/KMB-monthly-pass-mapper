@@ -24,7 +24,33 @@ export function RouteBrowser() {
   const [searching, setSearching] = useState(false);
   const [loading, setLoading] = useState(false), [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
-  useEffect(() => { const p = new URLSearchParams(window.location.search); setLocale(p.get('lang') === 'en' ? 'en' : 'zh'); setQuery(p.get('q') ?? ''); return () => active.current?.abort(); }, []);
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const nextLocale: PlannerLocale = p.get('lang') === 'en' ? 'en' : 'zh';
+    const initialQuery = p.get('q') ?? '';
+    const initialRouteId = p.get('route') ?? '';
+    setLocale(nextLocale);
+    setQuery(initialQuery);
+    if (initialRouteId) {
+      const controller = new AbortController();
+      active.current = controller;
+      setLoading(true);
+      transportFetch('/api/network?' + new URLSearchParams({ resource: 'route-map', group: '1', route: initialRouteId, lang: nextLocale }), { signal: controller.signal })
+        .then(async response => {
+          if (!response.ok) throw new Error();
+          const payload = await response.json() as { route?: { id: string; operator: string; number: string; mode: string }; patterns?: RoutePattern[] };
+          if (controller.signal.aborted || !payload.route || !payload.patterns?.length) return;
+          const label = payload.route.number;
+          setRoute({ id: payload.route.id, operator: payload.route.operator, number: payload.route.number, nameTc: label, nameEn: label, mode: payload.route.mode });
+          setPatterns(payload.patterns);
+          setPatternId(payload.patterns[0].id);
+          setStopIndex(0);
+        })
+        .catch(() => {})
+        .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    }
+    return () => active.current?.abort();
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     if (!query.trim()) { setMatches([]); setSearching(false); return; }

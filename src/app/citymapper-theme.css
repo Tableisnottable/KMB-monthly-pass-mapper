@@ -1835,6 +1835,86 @@ button.departure-choice:hover {
   color: var(--cm-amber);
 }
 
+.home-route-jump {
+  display: grid;
+  gap: 8px;
+}
+
+.home-route-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-border-strong);
+  box-shadow: var(--cm-shadow-sm);
+  color: var(--cm-ink-muted);
+}
+
+.home-route-search:focus-within {
+  border-color: var(--cm-green);
+  box-shadow: 0 0 0 3px rgba(0, 166, 79, 0.14);
+}
+
+.home-route-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--cm-ink);
+  font-size: 13.5px;
+}
+
+.home-route-search button {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  color: var(--cm-ink-muted);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.home-route-search button:hover {
+  background: var(--cm-surface-subtle);
+  color: var(--cm-ink);
+}
+
+.home-route-pill {
+  flex: 0 0 auto;
+  min-width: 44px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-pinned-etas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 3px;
+}
+
+.home-pinned-etas span {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--cm-surface-subtle);
+  color: var(--cm-ink-2);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-pinned-etas span.is-live {
+  background: var(--cm-green-soft);
+  color: var(--cm-green-hover);
+}
+
 .home-quick-section h3 {
   margin: 0 0 8px 2px;
   font-size: 13px;

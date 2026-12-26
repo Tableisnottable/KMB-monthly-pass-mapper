@@ -4,12 +4,15 @@ import { useEffect, useState } from 'react';
 import type { PlaceResult } from './PlaceAutocomplete';
 import { transportFetch } from '../../browser/transportClient';
 import { readPinnedStops, togglePinnedStop, type PinnedStop } from '../../browser/pinnedStops';
+import { readEtaSnapshot } from '../../browser/etaSnapshotCache';
 import { readRecentPlaces } from './recentPlaces';
 import { PlannerIcon } from './PlannerIcon';
-import { copy, modeIcon, type PlannerLocale } from './plannerUi';
+import { copy, modeIcon, routeBadgeStyle, type PlannerLocale } from './plannerUi';
 import type { MapPickLabel, MapPickTarget } from './JourneyMap';
+import type { RouteRow } from './routeLookup';
 
 type NearbyCandidate = { id: string; name: string; lat: number; lng: number; mode: string };
+type CachedDeparture = { number?: string; operator?: string; minutes: number | null; status: string };
 
 export function HomeQuickPanel({
   locale,
@@ -25,6 +28,44 @@ export function HomeQuickPanel({
   const [nearby, setNearby] = useState<NearbyCandidate[]>([]);
   const [nearbyStatus, setNearbyStatus] = useState<'idle' | 'loading' | 'error'>('idle');
   const [nearbyMessage, setNearbyMessage] = useState('');
+  const [routeQuery, setRouteQuery] = useState('');
+  const [routeMatches, setRouteMatches] = useState<RouteRow[]>([]);
+  const [routeLoading, setRouteLoading] = useState(false);
+
+  useEffect(() => {
+    const trimmed = routeQuery.trim();
+    if (!trimmed) { setRouteMatches([]); setRouteLoading(false); return; }
+    const controller = new AbortController();
+    setRouteLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await transportFetch('/api/network?' + new URLSearchParams({ resource: 'routes', group: '1', q: trimmed, limit: '6' }), { signal: controller.signal });
+        if (!response.ok) throw new Error();
+        const payload = await response.json() as { data?: RouteRow[] };
+        if (!controller.signal.aborted) setRouteMatches((payload.data ?? []).slice(0, 6));
+      } catch {
+        if (!controller.signal.aborted) setRouteMatches([]);
+      } finally {
+        if (!controller.signal.aborted) setRouteLoading(false);
+      }
+    }, 120);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [routeQuery]);
+
+  function pinnedPreview(stopId: string): { number: string; operator?: string; minutes: number; live: boolean }[] {
+    const hit = readEtaSnapshot<CachedDeparture[]>(`pin:${stopId}:${locale}`);
+    if (!hit?.data.length) return [];
+    const elapsed = Math.max(0, Date.now() - hit.savedAt) / 60_000;
+    return hit.data
+      .filter(row => row.number && row.minutes !== null && Number.isFinite(row.minutes))
+      .map(row => ({
+        number: row.number!,
+        operator: row.operator,
+        minutes: Math.max(0, Math.ceil((row.minutes ?? 0) - elapsed)),
+        live: row.status === 'LIVE',
+      }))
+      .slice(0, 2);
+  }
 
   useEffect(() => {
     const sync = () => {
@@ -105,36 +146,88 @@ export function HomeQuickPanel({
         </a>
       </nav>
 
+      <div className="home-route-jump">
+        <div className="home-route-search">
+          <PlannerIcon name="search" size={16} />
+          <input
+            type="search"
+            value={routeQuery}
+            onChange={event => setRouteQuery(event.target.value)}
+            aria-label={copy(locale, '快速查路線號碼', 'Quick route number search')}
+            placeholder={copy(locale, '查巴士／港鐵路線，例如 74X、968', 'Jump to route, e.g. 74X, 968')}
+            autoComplete="off"
+          />
+          {routeQuery && (
+            <button type="button" onClick={() => setRouteQuery('')} aria-label={copy(locale, '清除', 'Clear')}>×</button>
+          )}
+        </div>
+        {routeLoading && <p className="home-quick-note" role="status">{copy(locale, '搜尋中…', 'Searching…')}</p>}
+        {!routeLoading && routeQuery.trim() && routeMatches.length === 0 && (
+          <p className="home-quick-note" role="status">{copy(locale, '搵唔到相符路線。', 'No matching route.')}</p>
+        )}
+        {routeMatches.length > 0 && (
+          <ul className="home-quick-list home-route-results">
+            {routeMatches.map(item => (
+              <li key={item.id}>
+                <a
+                  className="home-quick-item"
+                  href={'/routes?' + new URLSearchParams({ lang: locale, q: item.number, route: item.id })}
+                >
+                  <strong className="home-route-pill" style={routeBadgeStyle(item.operator, item.number)}>{item.number}</strong>
+                  <span className="home-quick-text">
+                    <strong>{locale === 'en' ? item.nameEn : item.nameTc}</strong>
+                  </span>
+                  <PlannerIcon name="chevron" size={15} />
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
       {pinned.length > 0 && (
         <section className="home-quick-section" aria-label={copy(locale, '收藏車站', 'Saved stops')}>
           <h3>{copy(locale, '收藏車站', 'Saved stops')}</h3>
           <ul className="home-quick-list">
-            {pinned.map(stop => (
-              <li key={stop.id}>
-                <button
-                  type="button"
-                  className="home-quick-item"
-                  onClick={() => onQuickArrival?.(stop)}
-                >
-                  <span className={'home-stop-dot is-' + stop.mode.toLowerCase()}>
-                    <PlannerIcon name={modeIcon(stop.mode)} size={15} />
-                  </span>
-                  <span className="home-quick-text">
-                    <strong>{stop.name}</strong>
-                    <small>{copy(locale, '撳開即睇即時到站', 'Tap for live departures')}</small>
-                  </span>
-                  <PlannerIcon name="chevron" size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="home-unpin-button"
-                  aria-label={copy(locale, '取消收藏 ' + stop.name, 'Unpin ' + stop.name)}
-                  onClick={() => setPinned(togglePinnedStop(stop).stops)}
-                >
-                  ×
-                </button>
-              </li>
-            ))}
+            {pinned.map(stop => {
+              const preview = pinnedPreview(stop.id);
+              return (
+                <li key={stop.id}>
+                  <button
+                    type="button"
+                    className="home-quick-item"
+                    onClick={() => onQuickArrival?.(stop)}
+                  >
+                    <span className={'home-stop-dot is-' + stop.mode.toLowerCase()}>
+                      <PlannerIcon name={modeIcon(stop.mode)} size={15} />
+                    </span>
+                    <span className="home-quick-text">
+                      <strong>{stop.name}</strong>
+                      {preview.length > 0 ? (
+                        <span className="home-pinned-etas">
+                          {preview.map((row, idx) => (
+                            <span key={`${row.number}:${idx}`} className={row.live ? 'is-live' : ''}>
+                              {row.number} · {row.minutes}{copy(locale, '分', 'm')}
+                            </span>
+                          ))}
+                        </span>
+                      ) : (
+                        <small>{copy(locale, '撳開即睇即時到站', 'Tap for live departures')}</small>
+                      )}
+                    </span>
+                    <PlannerIcon name="chevron" size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="home-unpin-button"
+                    aria-label={copy(locale, '取消收藏 ' + stop.name, 'Unpin ' + stop.name)}
+                    onClick={() => setPinned(togglePinnedStop(stop).stops)}
+                  >
+                    ×
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
