@@ -1746,6 +1746,225 @@ button.departure-choice:hover {
   text-align: center;
 }
 
+.map-pin-eta-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.map-pin-eta-actions .map-pin-eta-toggle {
+  flex: 1;
+}
+
+.map-pin-star-button {
+  flex: 0 0 38px !important;
+  height: 36px;
+  min-height: 36px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--cm-border-strong) !important;
+  background: var(--cm-surface) !important;
+  color: var(--cm-ink-muted) !important;
+  font-size: 16px !important;
+  line-height: 1;
+}
+
+.map-pin-star-button.is-pinned {
+  border-color: #f4d278 !important;
+  background: #fff9e6 !important;
+  color: #c28200 !important;
+}
+
+/* ---------- Instant Home Quick Panel (Citymapper + hkbus.app feel) ---------- */
+.home-quick-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.home-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.home-quick-grid a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 6px;
+  border-radius: var(--cm-radius-lg);
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-border);
+  box-shadow: var(--cm-shadow-sm);
+  color: var(--cm-ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: center;
+  transition: border-color 0.15s ease, transform 0.1s ease;
+}
+
+.home-quick-grid a:hover {
+  border-color: var(--cm-green);
+  transform: translateY(-1px);
+}
+
+.home-quick-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--cm-green-soft);
+  color: var(--cm-green-hover);
+}
+
+.home-quick-icon.is-mtr {
+  background: #fcecef;
+  color: #a6192e;
+}
+
+.home-quick-icon.is-ferry {
+  background: #e6f4fe;
+  color: #0284c7;
+}
+
+.home-quick-icon.is-alerts {
+  background: var(--cm-amber-soft);
+  color: var(--cm-amber);
+}
+
+.home-quick-section h3 {
+  margin: 0 0 8px 2px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--cm-ink-2);
+}
+
+.home-quick-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.home-quick-list li {
+  display: flex;
+  align-items: stretch;
+  background: var(--cm-surface);
+  border: 1px solid var(--cm-border);
+  border-radius: var(--cm-radius-md);
+  box-shadow: var(--cm-shadow-sm);
+  overflow: hidden;
+}
+
+.home-quick-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  text-align: left;
+  background: transparent;
+  color: var(--cm-ink);
+}
+
+.home-quick-item:hover {
+  background: var(--cm-surface-subtle);
+}
+
+.home-stop-dot {
+  flex: 0 0 30px;
+  height: 30px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--cm-green-soft);
+  color: var(--cm-green-hover);
+}
+
+.home-stop-dot.is-subway {
+  background: #fcecef;
+  color: #a6192e;
+}
+
+.home-stop-dot.is-ferry {
+  background: #e6f4fe;
+  color: #0284c7;
+}
+
+.home-stop-dot.is-light_rail {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.home-stop-dot.is-recent {
+  background: var(--cm-surface-subtle);
+  color: var(--cm-ink-muted);
+}
+
+.home-quick-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.home-quick-text strong,
+.home-quick-text small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-quick-text strong {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.home-quick-text small {
+  font-size: 11px;
+  color: var(--cm-ink-muted);
+  margin-top: 2px;
+}
+
+.home-quick-tag {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--cm-green-soft);
+  color: var(--cm-green-hover);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.home-unpin-button {
+  flex: 0 0 38px;
+  border-left: 1px solid var(--cm-border);
+  background: transparent;
+  color: var(--cm-ink-muted);
+  font-size: 18px;
+}
+
+.home-unpin-button:hover {
+  background: var(--cm-red-soft);
+  color: var(--cm-red);
+}
+
+.home-quick-tip {
+  margin: 2px 0 0;
+  padding: 12px 14px;
+  border-radius: var(--cm-radius-md);
+  background: var(--cm-surface);
+  border: 1px dashed var(--cm-border-strong);
+  color: var(--cm-ink-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: center;
+}
+
 .map-tool {
   width: 40px;
   height: 40px;

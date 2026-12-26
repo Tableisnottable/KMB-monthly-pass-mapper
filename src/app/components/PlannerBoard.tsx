@@ -26,6 +26,8 @@ import type { NavigationStep } from '../../domain/navigationSteps';
 import { STUDENT_FARE_SOURCE } from '../../domain/journeyFares';
 import { JourneyEndpoints } from './JourneyEndpoints';
 import { JourneyNavigation } from './JourneyNavigation';
+import { HomeQuickPanel } from './HomeQuickPanel';
+import type { PinnedStop } from '../../browser/pinnedStops';
 import { comparisonTypes, type ComparisonPreferences } from '../../domain/transportSelection';
 const FareProfileContext = createContext<FareProfile>('adult');
 const FareLabelContext = createContext<string | undefined>(undefined);
@@ -185,6 +187,7 @@ export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, end
   }, [viewLoaded, viewKey, selectedId, showDetails]);
   const [showMap, setShowMap] = useState(false);
   const [sheetSize, setSheetSize] = useState<'half' | 'map' | 'full'>('half');
+  const [focusStop, setFocusStop] = useState<PinnedStop | null>(null);
   const [showAllRoutes, setShowAllRoutes] = useState(false);
   const [sort, setSort] = useState<JourneySort>('recommended');
   const [sortFare, setSortFare] = useState<'adult' | 'selected'>('selected');
@@ -328,12 +331,13 @@ export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, end
             <p className="route-estimate-note">{copy(locale, '月票價假設已有有效九巴月票及足夠每日乘車額，不包括購買月票費用。無月票價為普通成人車費。', 'Pass fares assume a valid KMB Monthly Pass and sufficient daily rides; the pass purchase price is separate. Without-pass fares are normal adult fares.')} <a href={KMB_PASS_RULES.sourceUrl} target="_blank" rel="noreferrer">{copy(locale, '九巴月票條款', 'KMB pass terms')}</a></p>
             <p className="route-estimate-note">{copy(locale, '學生價假設有效學生身分八達通，採用港鐵公布的學生起訖票價。其他公司未核實的學生優惠不作假設，暫採成人價。機場快綫不適用學生乘車優惠。', 'Student fares assume valid Student Octopus status and use published MTR student OD fares. Unverified student offers on other operators use adult fares. The Student Travel Scheme does not cover Airport Express.')} <a href={STUDENT_FARE_SOURCE} target="_blank" rel="noreferrer">{copy(locale, '學生乘車優惠', 'Student scheme')}</a></p>
             </details>
-          </> : <p className="map-instruction" role="status">{emptyHint}</p>}
+          </> : !endpoints && !places.origin && !places.destination ? <HomeQuickPanel locale={locale} onPickPlace={onMapPick} onQuickArrival={stop => { setFocusStop(stop); setShowMap(true); }} /> : <p className="map-instruction" role="status">{emptyHint}</p>}
         </section>
       </>)}
     </div>
     <div className={'map-pane' + (mapPickField ? ' endpoint-map-expanded' : '')}>
       <JourneyMap navigating={navigating} followPosition={navigationPosition}
+        focusStop={focusStop} onFocusStopHandled={() => setFocusStop(null)}
         pickTarget={mapPickField} onCancelPick={onCancelMapPick}
         route={activeNavigation?.route ?? (selectedTravel ? undefined : selected)} travel={navigating ? undefined : selectedTravel}
         places={activeNavigation?.places ?? mapPlaces} onPick={(lat, lng, target, label) => { if (!navigating) { onMapPick(lat, lng, target, label); setShowMap(false); } }}

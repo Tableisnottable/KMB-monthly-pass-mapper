@@ -13,6 +13,8 @@ import { routeLineStyles } from './routeColours';
 import { useLiveLocation } from './useLiveLocation';
 import { appendJourneyVias } from '../../domain/journeyVia';
 import type { RoutePreferences } from '../../domain/routePreferences';
+import { readPinnedStops, togglePinnedStop, type PinnedStop } from '../../browser/pinnedStops';
+import { readEtaSnapshot, writeEtaSnapshot } from '../../browser/etaSnapshotCache';
 
 type MapState = { map: Leaflet.Map; L: typeof Leaflet; routeLayer: Leaflet.LayerGroup; locationLayer: Leaflet.LayerGroup; stopsLayer: Leaflet.LayerGroup; tileLayer?: Leaflet.TileLayer };
 type NearbyStop = { id: string; name: string; lat: number; lng: number; mode: string };
@@ -50,10 +52,11 @@ const fitPadding = (element: HTMLDivElement | null): Leaflet.PointTuple => [
 
 export type MapPickTarget = JourneyField | 'new-via';
 export type MapPickLabel = { name: string; address: string; stopId?: string; stopMode?: string };
-export function JourneyMap({ route, travel, places, onPick, locale, preferences, followPosition, navigating = false, pickTarget, onCancelPick }: {
+export function JourneyMap({ route, travel, places, onPick, locale, preferences, followPosition, navigating = false, pickTarget, onCancelPick, focusStop, onFocusStopHandled }: {
   route?: ScoredRoute; travel?: TravelOption; places: JourneyLocations; locale: PlannerLocale; preferences?: RoutePreferences;
   onPick: (lat: number, lng: number, target?: MapPickTarget, label?: MapPickLabel) => void;
   followPosition?: GeolocationPosition | null; navigating?: boolean; pickTarget?: JourneyField | null; onCancelPick?: () => void;
+  focusStop?: PinnedStop | null; onFocusStopHandled?: () => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const state = useRef<MapState | null>(null);
@@ -67,23 +70,44 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
   const [pinEtaLoading, setPinEtaLoading] = useState(false);
   const [pinEtaError, setPinEtaError] = useState(false);
   const [pinEtas, setPinEtas] = useState<QuickDeparture[]>([]);
+  const [pinEtaSaved, setPinEtaSaved] = useState(false);
+  const [pinnedIds, setPinnedIds] = useState<string[]>([]);
   const pinEtaAbort = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const sync = () => setPinnedIds(readPinnedStops().map(item => item.id));
+    sync();
+    window.addEventListener('transit-compass:pinned-stops-changed', sync);
+    return () => window.removeEventListener('transit-compass:pinned-stops-changed', sync);
+  }, []);
   useEffect(() => {
     pinEtaAbort.current?.abort();
     setPinEtaOpen(false);
     setPinEtaLoading(false);
     setPinEtaError(false);
     setPinEtas([]);
+    setPinEtaSaved(false);
     return () => pinEtaAbort.current?.abort();
   }, [pendingPin?.lat, pendingPin?.lng, pendingPin?.label?.stopId]);
-  async function loadPinEtas(stopId: string) {
-    if (pinEtaOpen && pinEtas.length) { setPinEtaOpen(false); return; }
+  async function loadPinEtas(stopId: string, forceOpen = false) {
+    if (!forceOpen && pinEtaOpen && pinEtas.length) { setPinEtaOpen(false); return; }
     pinEtaAbort.current?.abort();
     const controller = new AbortController();
     pinEtaAbort.current = controller;
     setPinEtaOpen(true);
-    setPinEtaLoading(true);
     setPinEtaError(false);
+    const cacheKey = `pin:${stopId}:${locale}`;
+    const cached = readEtaSnapshot<QuickDeparture[]>(cacheKey);
+    if (cached?.data.length) {
+      const elapsed = Math.max(0, Date.now() - cached.savedAt) / 60_000;
+      setPinEtas(cached.data.map(row => ({
+        ...row,
+        minutes: row.minutes !== null ? Math.max(0, Math.ceil(row.minutes - elapsed)) : null,
+      })));
+      setPinEtaSaved(true);
+    } else {
+      setPinEtaSaved(false);
+    }
+    setPinEtaLoading(true);
     try {
       const response = await fetch('/api/network?' + new URLSearchParams({ resource: 'departures', stop: stopId, lang: locale }), { signal: controller.signal, cache: 'no-store' });
       if (!response.ok) throw new Error('Departures unavailable');
@@ -100,12 +124,26 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
         return true;
       }).slice(0, 6);
       setPinEtas(uniqueRows);
+      setPinEtaSaved(false);
+      writeEtaSnapshot(cacheKey, uniqueRows);
     } catch {
-      if (!controller.signal.aborted) setPinEtaError(true);
+      if (!controller.signal.aborted && !cached?.data.length) setPinEtaError(true);
     } finally {
       if (!controller.signal.aborted) setPinEtaLoading(false);
     }
   }
+  useEffect(() => {
+    if (!focusStop || !ready || !state.current || navigating) return;
+    state.current.map.setView([focusStop.lat, focusStop.lng], 16, { animate: true });
+    setPendingPin({
+      lat: focusStop.lat,
+      lng: focusStop.lng,
+      label: { name: focusStop.name, address: nearbyModeLabel(focusStop.mode, locale), stopId: focusStop.id, stopMode: focusStop.mode },
+    });
+    window.setTimeout(() => void loadPinEtas(focusStop.id, true), 0);
+    onFocusStopHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusStop, ready, navigating]);
   const closePicker = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     setPendingPin(null);
@@ -389,19 +427,38 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
         onMapPick.current(pendingPin.lat, pendingPin.lng, target, pendingPin.label); setPendingPin(null);
       }}>{copy(locale, zh, en)}</button>)}</div>
       {pendingPin.label?.stopId && !pickTarget && <div className="map-pin-eta-panel">
-        <button type="button" className="map-pin-eta-toggle" onClick={() => void loadPinEtas(pendingPin.label!.stopId!)}>
-          <PlannerIcon name="clock" size={14} />{pinEtaOpen ? copy(locale, '收起即時班次', 'Hide live departures') : copy(locale, '查看即時班次', 'Live departures')}
-        </button>
-        {pinEtaOpen && (pinEtaLoading
-          ? <p className="map-pin-eta-note" role="status">{copy(locale, '正在查詢到站時間…', 'Loading arrivals…')}</p>
-          : pinEtaError ? <p className="map-pin-eta-note" role="status">{copy(locale, '暫時無法載入到站時間。', 'Could not load arrivals right now.')}</p>
-          : pinEtas.length ? <ul className="map-pin-eta-list" aria-label={copy(locale, '最近班次', 'Next departures')}>
-            {pinEtas.map((row, idx) => <li key={`${row.number ?? ''}:${row.time ?? ''}:${idx}`}>
-              <span className="map-pin-eta-route" style={row.operator ? routeBadgeStyle(row.operator, row.number) : undefined}>{row.number || nearbyModeBadge(pendingPin.label?.stopMode ?? '')}</span>
-              <span className="map-pin-eta-dest">{(locale === 'en' ? row.destinationEn || row.destination || row.destinationTc : row.destinationTc || row.destination || row.destinationEn) || ''}</span>
-              <strong className={row.status === 'LIVE' ? 'is-live' : ''}>{Math.max(0, Math.ceil(row.minutes ?? 0))} {copy(locale, '分', 'min')}</strong>
-            </li>)}
-          </ul> : <p className="map-pin-eta-note" role="status">{copy(locale, '暫無即將開出班次。', 'No upcoming departures right now.')}</p>)}
+        <div className="map-pin-eta-actions">
+          <button type="button" className="map-pin-eta-toggle" onClick={() => void loadPinEtas(pendingPin.label!.stopId!)}>
+            <PlannerIcon name="clock" size={14} />{pinEtaOpen ? copy(locale, '收起即時班次', 'Hide live departures') : copy(locale, '查看即時班次', 'Live departures')}
+          </button>
+          <button type="button" className={'map-pin-star-button' + (pinnedIds.includes(pendingPin.label.stopId) ? ' is-pinned' : '')}
+            aria-pressed={pinnedIds.includes(pendingPin.label.stopId)}
+            aria-label={pinnedIds.includes(pendingPin.label.stopId) ? copy(locale, '取消收藏車站', 'Unpin stop') : copy(locale, '收藏車站', 'Save stop')}
+            onClick={() => togglePinnedStop({
+              id: pendingPin.label!.stopId!,
+              name: pendingPin.label!.name,
+              mode: pendingPin.label!.stopMode ?? 'BUS',
+              lat: pendingPin.lat,
+              lng: pendingPin.lng,
+            })}>
+            {pinnedIds.includes(pendingPin.label.stopId) ? '★' : '☆'}
+          </button>
+        </div>
+        {pinEtaOpen && (
+          <>
+            {pinEtaSaved && pinEtaLoading && <p className="map-pin-eta-note" role="status">{copy(locale, '顯示上次紀錄，更新中…', 'Showing saved arrivals, updating…')}</p>}
+            {pinEtaLoading && !pinEtas.length
+              ? <p className="map-pin-eta-note" role="status">{copy(locale, '正在查詢到站時間…', 'Loading arrivals…')}</p>
+              : pinEtaError ? <p className="map-pin-eta-note" role="status">{copy(locale, '暫時無法載入到站時間。', 'Could not load arrivals right now.')}</p>
+              : pinEtas.length ? <ul className="map-pin-eta-list" aria-label={copy(locale, '最近班次', 'Next departures')}>
+                {pinEtas.map((row, idx) => <li key={`${row.number ?? ''}:${row.time ?? ''}:${idx}`}>
+                  <span className="map-pin-eta-route" style={row.operator ? routeBadgeStyle(row.operator, row.number) : undefined}>{row.number || nearbyModeBadge(pendingPin.label?.stopMode ?? '')}</span>
+                  <span className="map-pin-eta-dest">{(locale === 'en' ? row.destinationEn || row.destination || row.destinationTc : row.destinationTc || row.destination || row.destinationEn) || ''}</span>
+                  <strong className={row.status === 'LIVE' ? 'is-live' : ''}>{Math.max(0, Math.ceil(row.minutes ?? 0))} {copy(locale, '分', 'min')}</strong>
+                </li>)}
+              </ul> : <p className="map-pin-eta-note" role="status">{copy(locale, '暫無即將開出班次。', 'No upcoming departures right now.')}</p>}
+          </>
+        )}
       </div>}
     </div>}
     <div className="map-tools">{!navigating && <button className={'map-tool' + (gpsEnabled ? ' gps-active' : '')} onClick={locate} disabled={!ready} aria-pressed={gpsEnabled} aria-label={gpsEnabled ? copy(locale, '停止即時 GPS', 'Stop live GPS') : copy(locale, '顯示即時 GPS', 'Show live GPS')}><PlannerIcon name="locate" size={20} /></button>}
