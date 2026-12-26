@@ -17,8 +17,9 @@ import { RefreshStatus } from './RefreshStatus';
 import { LegArrivalBoard } from './LegArrivalBoard';
 import { routePatternLabel, routeStopLeg, type RoutePattern, type RouteRow } from './routeLookup';
 import { readEtaSnapshot, writeEtaSnapshot } from '../../browser/etaSnapshotCache';
+import { readPinnedStops, togglePinnedStop } from '../../browser/pinnedStops';
 
-interface Stop { id: string; nameTc: string; nameEn: string; mode: string }
+interface Stop { id: string; nameTc: string; nameEn: string; mode: string; lat?: number; lng?: number }
 interface Departure extends Pick<LiveDeparture, 'scheduleMatch' | 'addedReason' | 'changedReason' | 'departureType' | 'timingType' | 'timetableTime' | 'deviationMinutes' | 'comparisonBasis' | 'timetableEstimate' | 'projectedArrival'> { id: string; operator: string; networkOperator?: string; number: string; mode: string; destination: string;
   minutes: number | null; time: string | null; routeId: string; patternId: string; stopId: string; remark?: string;
   publishedHeadwayMinutes?: number;
@@ -30,6 +31,13 @@ export function LiveTransitSearch({ locale = 'zh' }: { locale?: PlannerLocale })
   const [routes, setRoutes] = useState<RouteRow[]>([]);
   const [route, setRoute] = useState<RouteRow | null>(null);
   const [selected, setSelected] = useState<Stop | null>(null);
+  const [pinnedIds, setPinnedIds] = useState<string[]>([]);
+  useEffect(() => {
+    const sync = () => setPinnedIds(readPinnedStops().map(item => item.id));
+    sync();
+    window.addEventListener('transit-compass:pinned-stops-changed', sync);
+    return () => window.removeEventListener('transit-compass:pinned-stops-changed', sync);
+  }, []);
   const [departures, setDepartures] = useState<Departure[]>([]);
   const [snapshotAt, setSnapshotAt] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -96,7 +104,23 @@ export function LiveTransitSearch({ locale = 'zh' }: { locale?: PlannerLocale })
       <PlannerIcon name={modeIcon(stop.mode)} size={19} /><span>{locale === 'en' ? stop.nameEn : stop.nameTc}<small>{locale === 'en' ? stop.nameTc : stop.nameEn}</small></span><PlannerIcon name="chevron" size={14} />
     </button>)}</div> : <>
       <button type="button" className="all-results-button" onClick={() => { active.current?.abort(); setLoading(false); setSelected(null); setMessage(''); }}>{copy(locale, '← 所有站點', '← All stops')}</button>
-      <h3>{locale === 'en' ? selected.nameEn : selected.nameTc}</h3>
+      <div className="station-selected-heading">
+        <h3>{locale === 'en' ? selected.nameEn : selected.nameTc}</h3>
+        {typeof selected.lat === 'number' && typeof selected.lng === 'number' && (
+          <button type="button" className={'map-pin-star-button' + (pinnedIds.includes(selected.id) ? ' is-pinned' : '')}
+            aria-pressed={pinnedIds.includes(selected.id)}
+            aria-label={pinnedIds.includes(selected.id) ? copy(locale, '取消收藏車站', 'Unpin stop') : copy(locale, '收藏車站', 'Save stop')}
+            onClick={() => togglePinnedStop({
+              id: selected.id,
+              name: locale === 'en' ? selected.nameEn || selected.nameTc : selected.nameTc || selected.nameEn,
+              mode: selected.mode,
+              lat: selected.lat!,
+              lng: selected.lng!,
+            })}>
+            {pinnedIds.includes(selected.id) ? '★' : '☆'}
+          </button>
+        )}
+      </div>
       {snapshotAt !== null && (!polling.updatedAt || polling.failed || polling.loading) && <p className="eta-cache-note" role="status">{polling.loading
         ? copy(locale, `顯示此裝置上次資料 · ${Math.max(0, Math.floor((Date.now() - snapshotAt) / 1000))} 秒前，正在更新`, `Showing saved arrivals · ${Math.max(0, Math.floor((Date.now() - snapshotAt) / 1000))}s ago, updating`)
         : polling.failed ? copy(locale, '顯示此裝置上次資料 · 即時更新失敗', 'Showing saved arrivals · live refresh failed')
