@@ -30,9 +30,18 @@ export function writeEtaSnapshot<T>(key: string, data: T): number {
   try {
     const storageKey = PREFIX + key;
     window.localStorage.setItem(storageKey, JSON.stringify({ data, savedAt }));
-    const keys = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index))
-      .filter((item): item is string => typeof item === 'string' && item.startsWith(PREFIX));
-    for (const oldKey of keys.slice(0, Math.max(0, keys.length - MAX_ENTRIES))) window.localStorage.removeItem(oldKey);
+    const entries = Array.from({ length: window.localStorage.length }, (_, index) => window.localStorage.key(index))
+      .filter((item): item is string => typeof item === 'string' && item.startsWith(PREFIX))
+      .map((item, order) => {
+        try {
+          const parsed = JSON.parse(window.localStorage.getItem(item) ?? 'null') as { savedAt?: unknown } | null;
+          return { key: item, savedAt: typeof parsed?.savedAt === 'number' && Number.isFinite(parsed.savedAt) ? parsed.savedAt : -Infinity, order };
+        } catch {
+          return { key: item, savedAt: -Infinity, order };
+        }
+      })
+      .sort((a, b) => a.savedAt - b.savedAt || a.order - b.order);
+    for (const old of entries.slice(0, Math.max(0, entries.length - MAX_ENTRIES))) window.localStorage.removeItem(old.key);
   } catch {
     // Storage may be disabled or full. Live ETA fetching must continue normally.
   }

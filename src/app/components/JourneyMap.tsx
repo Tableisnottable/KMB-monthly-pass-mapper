@@ -14,11 +14,11 @@ import { useLiveLocation } from './useLiveLocation';
 import { appendJourneyVias } from '../../domain/journeyVia';
 import type { RoutePreferences } from '../../domain/routePreferences';
 import { readPinnedStops, togglePinnedStop, type PinnedStop } from '../../browser/pinnedStops';
-import { readEtaSnapshot, writeEtaSnapshot } from '../../browser/etaSnapshotCache';
+import { readEtaSnapshot } from '../../browser/etaSnapshotCache';
+import { fetchQuickStopDepartures, type QuickDeparture } from '../../browser/quickDepartures';
 
 type MapState = { map: Leaflet.Map; L: typeof Leaflet; routeLayer: Leaflet.LayerGroup; locationLayer: Leaflet.LayerGroup; stopsLayer: Leaflet.LayerGroup; tileLayer?: Leaflet.TileLayer };
 type NearbyStop = { id: string; name: string; lat: number; lng: number; mode: string };
-type QuickDeparture = { number?: string; operator?: string; destination?: string; destinationTc?: string; destinationEn?: string; minutes: number | null; status: string; time: string | null };
 const nearbyModeLabel = (mode: string, locale: PlannerLocale) =>
   mode === 'SUBWAY' ? copy(locale, '港鐵站', 'MTR station')
   : mode === 'LIGHT_RAIL' ? copy(locale, '輕鐵站', 'Light Rail stop')
@@ -109,23 +109,10 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
     }
     setPinEtaLoading(true);
     try {
-      const response = await fetch('/api/network?' + new URLSearchParams({ resource: 'departures', stop: stopId, lang: locale }), { signal: controller.signal, cache: 'no-store' });
-      if (!response.ok) throw new Error('Departures unavailable');
-      const payload = await response.json() as { data?: QuickDeparture[] };
+      const uniqueRows = await fetchQuickStopDepartures(stopId, locale, controller.signal);
       if (controller.signal.aborted) return;
-      const rows = (payload.data ?? [])
-        .filter(row => row.minutes !== null && Number.isFinite(row.minutes) && row.minutes >= 0 && (row.status === 'LIVE' || row.status === 'TIMETABLE'))
-        .sort((a, b) => (a.minutes ?? 999) - (b.minutes ?? 999));
-      const seen = new Set<string>();
-      const uniqueRows = rows.filter(row => {
-        const key = `${row.number ?? ''}:${row.destination ?? ''}:${Math.round(row.minutes ?? 0)}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      }).slice(0, 6);
       setPinEtas(uniqueRows);
       setPinEtaSaved(false);
-      writeEtaSnapshot(cacheKey, uniqueRows);
     } catch {
       if (!controller.signal.aborted && !cached?.data.length) setPinEtaError(true);
     } finally {
