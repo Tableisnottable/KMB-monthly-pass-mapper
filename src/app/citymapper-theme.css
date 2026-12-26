@@ -1842,6 +1842,58 @@ button.departure-choice:hover {
   color: var(--cm-ink-2);
 }
 
+.home-quick-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.home-quick-heading h3 {
+  margin: 0 0 0 2px;
+}
+
+.home-nearby-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid #9dddb5;
+  background: var(--cm-green-soft);
+  color: var(--cm-green-hover);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.home-nearby-button:hover:not(:disabled) {
+  background: #d5f2e1;
+}
+
+.home-nearby-button:disabled {
+  opacity: 0.65;
+}
+
+.home-quick-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--cm-ink-muted);
+}
+
+.home-pin-button {
+  flex: 0 0 38px;
+  border-left: 1px solid var(--cm-border);
+  background: transparent;
+  color: var(--cm-ink-muted);
+  font-size: 16px;
+}
+
+.home-pin-button.is-pinned {
+  color: #c28200;
+  background: #fff9e6;
+}
+
 .home-quick-list {
   list-style: none;
   margin: 0;
