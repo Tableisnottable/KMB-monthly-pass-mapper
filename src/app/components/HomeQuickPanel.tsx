@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { PlaceResult } from './PlaceAutocomplete';
 import { transportFetch } from '../../browser/transportClient';
 import { readPinnedStops, togglePinnedStop, type PinnedStop } from '../../browser/pinnedStops';
-import { readEtaSnapshot } from '../../browser/etaSnapshotCache';
+import { readEtaSnapshot, writeEtaSnapshot } from '../../browser/etaSnapshotCache';
 import { readRecentPlaces } from './recentPlaces';
 import { PlannerIcon } from './PlannerIcon';
 import { copy, modeIcon, routeBadgeStyle, type PlannerLocale } from './plannerUi';
@@ -12,7 +12,7 @@ import type { MapPickLabel, MapPickTarget } from './JourneyMap';
 import type { RouteRow } from './routeLookup';
 
 type NearbyCandidate = { id: string; name: string; lat: number; lng: number; mode: string };
-type CachedDeparture = { number?: string; operator?: string; minutes: number | null; status: string };
+type CachedDeparture = { number?: string; operator?: string; destination?: string; destinationTc?: string; destinationEn?: string; minutes: number | null; status: string; time: string | null };
 
 export function HomeQuickPanel({
   locale,
@@ -31,6 +31,62 @@ export function HomeQuickPanel({
   const [routeQuery, setRouteQuery] = useState('');
   const [routeMatches, setRouteMatches] = useState<RouteRow[]>([]);
   const [routeLoading, setRouteLoading] = useState(false);
+  const [etaVersion, setEtaVersion] = useState(0);
+  const pinnedRefreshKey = pinned.slice(0, 4).map(stop => stop.id).join('|');
+
+  useEffect(() => {
+    if (!pinnedRefreshKey) return;
+    const targets = pinnedRefreshKey.split('|').filter(Boolean);
+    let cancelled = false;
+    const active: AbortController[] = [];
+    const refreshAll = async () => {
+      if (document.visibilityState === 'hidden') return;
+      await Promise.allSettled(targets.map(async stopId => {
+        const controller = new AbortController();
+        active.push(controller);
+        try {
+          const response = await transportFetch(
+            '/api/network?' + new URLSearchParams({ resource: 'departures', stop: stopId, lang: locale }),
+            { signal: controller.signal, cache: 'no-store' },
+          );
+          if (!response.ok || cancelled) return;
+          const payload = await response.json() as { data?: CachedDeparture[] };
+          const rows = (payload.data ?? [])
+            .filter(row => row.minutes !== null && Number.isFinite(row.minutes) && row.minutes >= 0 && (row.status === 'LIVE' || row.status === 'TIMETABLE'))
+            .sort((a, b) => (a.minutes ?? 999) - (b.minutes ?? 999));
+          const seen = new Set<string>();
+          const uniqueRows = rows.filter(row => {
+            const key = `${row.number ?? ''}:${row.destination ?? ''}:${Math.round(row.minutes ?? 0)}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          }).slice(0, 6);
+          writeEtaSnapshot(`pin:${stopId}:${locale}`, uniqueRows);
+        } catch { /* Keep last cached snapshot quietly. */ }
+      }));
+      if (!cancelled) setEtaVersion(v => v + 1);
+    };
+    void refreshAll();
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') {
+        void refreshAll();
+      }
+    }, 30_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      for (const controller of active) controller.abort();
+    };
+  }, [pinnedRefreshKey, locale]);
+
+  // Keep elapsed countdown accurate between fetches.
+  useEffect(() => {
+    if (!pinnedRefreshKey) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'hidden') setEtaVersion(v => v + 1);
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [pinnedRefreshKey]);
 
   useEffect(() => {
     const trimmed = routeQuery.trim();
@@ -53,6 +109,7 @@ export function HomeQuickPanel({
   }, [routeQuery]);
 
   function pinnedPreview(stopId: string): { number: string; operator?: string; minutes: number; live: boolean }[] {
+    void etaVersion;
     const hit = readEtaSnapshot<CachedDeparture[]>(`pin:${stopId}:${locale}`);
     if (!hit?.data.length) return [];
     const elapsed = Math.max(0, Date.now() - hit.savedAt) / 60_000;
@@ -187,7 +244,10 @@ export function HomeQuickPanel({
 
       {pinned.length > 0 && (
         <section className="home-quick-section" aria-label={copy(locale, '收藏車站', 'Saved stops')}>
-          <h3>{copy(locale, '收藏車站', 'Saved stops')}</h3>
+          <div className="home-quick-heading">
+            <h3>{copy(locale, '收藏車站', 'Saved stops')}</h3>
+            <span className="home-live-caption"><span className="live-pulse-dot" aria-hidden="true" />{copy(locale, '每 30 秒自動更新', 'Auto 30s')}</span>
+          </div>
           <ul className="home-quick-list">
             {pinned.map(stop => {
               const preview = pinnedPreview(stop.id);
