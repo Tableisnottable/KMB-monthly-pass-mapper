@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { attachBasemapWithFallback } from './basemapTiles';
 import type * as Leaflet from 'leaflet';
 import { regions, browseLocation, regionHref } from '../../domain/regions';
 import type { OpenMapArea, OpenMapLine, MapPoint } from '../../domain/openMap';
@@ -20,7 +21,7 @@ function AreaMap({ center, data, selected, onArea, locale }: { center: MapPoint;
       if (cancelled || !element.current) return;
       const map = L.map(element.current, { zoomControl: false }).setView(center, 16);
       L.control.zoom({ position: 'bottomright' }).addTo(map);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>' }).on('tileerror', () => setTileError(true)).on('tileload', () => setTileError(false)).addTo(map);
+      attachBasemapWithFallback(L, map, { onError: setTileError });
       state.current = { L, map, layer: L.layerGroup().addTo(map) };
       resize = new ResizeObserver(() => map.invalidateSize()); resize.observe(element.current); setReady(true);
     });

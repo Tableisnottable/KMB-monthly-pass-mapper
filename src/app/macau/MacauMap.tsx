@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { attachBasemapWithFallback } from '../components/basemapTiles';
 import type * as Leaflet from 'leaflet';
 import { inMacau, macauColour, type MacauPoint } from '../../domain/macau';
 import type { MacauPattern } from '../../domain/macau';
@@ -41,8 +42,7 @@ export function MacauMap({ pieces, from, to, onPick, position, onGps, gpsEnabled
       if (cancelled || !container.current) return;
       const map = L.map(container.current, { zoomControl: false }).setView([22.172, 113.557], 12);
       map.on('click', (e: Leaflet.LeafletMouseEvent) => pick.current(e.latlng.lat, e.latlng.lng));
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' })
-        .on('tileerror', () => setError(true)).on('tileload', () => setError(false)).addTo(map);
+      attachBasemapWithFallback(L, map, { onError: setError });
       L.control.zoom({ position: 'bottomright' }).addTo(map);
       state.current = { L, map, route: L.layerGroup().addTo(map), gps: L.layerGroup().addTo(map), vehicles: L.layerGroup().addTo(map) };
       resize = new ResizeObserver(() => map.invalidateSize()); resize.observe(container.current); setReady(true);

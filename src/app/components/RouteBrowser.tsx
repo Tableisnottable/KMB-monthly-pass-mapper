@@ -13,6 +13,7 @@ import { hongKongTimeLabel } from '../../engine/journeyTime';
 import { DevicePreview } from './DevicePreview';
 
 import { routePatternLabel, routeStopLeg, type RoutePattern, type RouteRow } from './routeLookup';
+import { attachBasemapWithFallback } from './basemapTiles';
 
 export function RouteBrowser() {
   const [locale, setLocale] = useState<PlannerLocale>('zh');
@@ -153,19 +154,7 @@ function RouteBrowserMap({ pattern, selected, route, onStop, locale }: { pattern
     import('leaflet').then(L => {
       if (disposed || !container.current) return;
       map.current = L.map(container.current).setView([22.33, 114.16], 12);
-      const light = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-        maxZoom: 20, subdomains: 'abcd',
-        attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-      }).addTo(map.current);
-      let lightLoaded = false, lightErrors = 0;
-      light.on('tileload', () => { lightLoaded = true; });
-      light.on('tileerror', () => {
-        lightErrors += 1;
-        if (!lightLoaded && lightErrors >= 3 && map.current) {
-          light.remove();
-          L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map.current);
-        }
-      });
+      attachBasemapWithFallback(L, map.current);
       observer = new ResizeObserver(() => map.current?.invalidateSize()); observer.observe(container.current); setReady(true);
     });
     return () => { disposed = true; observer?.disconnect(); map.current?.remove(); map.current = null; };

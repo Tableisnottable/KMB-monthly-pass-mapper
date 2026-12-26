@@ -16,8 +16,9 @@ import type { RoutePreferences } from '../../domain/routePreferences';
 import { readPinnedStops, togglePinnedStop, type PinnedStop } from '../../browser/pinnedStops';
 import { readEtaSnapshot } from '../../browser/etaSnapshotCache';
 import { fetchQuickStopDepartures, type QuickDeparture } from '../../browser/quickDepartures';
+import { attachBasemapWithFallback, createBasemapLayer, type BasemapStyle } from './basemapTiles';
 
-type MapState = { map: Leaflet.Map; L: typeof Leaflet; routeLayer: Leaflet.LayerGroup; locationLayer: Leaflet.LayerGroup; stopsLayer: Leaflet.LayerGroup; tileLayer?: Leaflet.TileLayer };
+type MapState = { map: Leaflet.Map; L: typeof Leaflet; routeLayer: Leaflet.LayerGroup; locationLayer: Leaflet.LayerGroup; stopsLayer: Leaflet.LayerGroup; tileLayer?: Leaflet.TileLayer; activeStyle?: BasemapStyle };
 type NearbyStop = { id: string; name: string; lat: number; lng: number; mode: string };
 const nearbyModeLabel = (mode: string, locale: PlannerLocale) =>
   mode === 'SUBWAY' ? copy(locale, '港鐵站', 'MTR station')
@@ -34,18 +35,6 @@ const nearbyModeBadge = (mode: string) =>
   : mode === 'TRAM' ? 'T'
   : mode === 'CABLE_CAR' ? 'P'
   : '';
-type BasemapStyle = 'light' | 'street';
-const createBasemap = (L: typeof Leaflet, style: BasemapStyle) =>
-  style === 'light'
-    ? L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-        maxZoom: 20,
-        subdomains: 'abcd',
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-      })
-    : L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      });
 const fitPadding = (element: HTMLDivElement | null): Leaflet.PointTuple => [
   Math.min(55, (element?.clientWidth ?? 550) * .1), Math.min(55, (element?.clientHeight ?? 550) * .12),
 ];
@@ -160,20 +149,15 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
       map.on('click', (event: Leaflet.LeafletMouseEvent) => {
         if (!navigationActive.current) setPendingPin({ lat: event.latlng.lat, lng: event.latlng.lng });
       });
-      const tiles = createBasemap(L, 'light').addTo(map);
-      let lightErrors = 0;
-      let lightLoaded = false;
-      tiles.on('tileload', () => { lightLoaded = true; setTileError(false); });
-      tiles.on('tileerror', () => {
-        lightErrors += 1;
-        if (!lightLoaded && lightErrors >= 3) {
+      const tiles = attachBasemapWithFallback(L, map, {
+        onError: setTileError,
+        onFallback: () => {
+          if (state.current) state.current.activeStyle = 'street';
           setBasemap('street');
-        } else {
-          setTileError(true);
-        }
+        },
       });
       L.control.zoom({ position: 'bottomright' }).addTo(map);
-      state.current = { map, L, routeLayer: L.layerGroup().addTo(map), locationLayer: L.layerGroup().addTo(map), stopsLayer: L.layerGroup().addTo(map), tileLayer: tiles };
+      state.current = { map, L, routeLayer: L.layerGroup().addTo(map), locationLayer: L.layerGroup().addTo(map), stopsLayer: L.layerGroup().addTo(map), tileLayer: tiles, activeStyle: 'light' };
       resize = new ResizeObserver(() => {
         map.invalidateSize();
         if (!navigationCentered.current && journeyBounds.current && container.current?.clientWidth && container.current.clientHeight) {
@@ -190,13 +174,14 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
 
   useEffect(() => {
     const current = state.current;
-    if (!ready || !current) return;
+    if (!ready || !current || current.activeStyle === basemap) return;
     setTileError(false);
     current.tileLayer?.remove();
-    const tiles = createBasemap(current.L, basemap).addTo(current.map);
+    const tiles = createBasemapLayer(current.L, basemap).addTo(current.map);
     tiles.on('tileerror', () => setTileError(true));
     tiles.on('tileload', () => setTileError(false));
     current.tileLayer = tiles;
+    current.activeStyle = basemap;
   }, [ready, basemap]);
 
   useEffect(() => {
