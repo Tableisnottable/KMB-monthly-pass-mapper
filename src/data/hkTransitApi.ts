@@ -150,7 +150,7 @@ async function readPersistentKmbStops(): Promise<{ data: TransitStopRecord[]; ca
   }
 }
 
-async function writePersistentKmbStops(data: TransitStopRecord[]): Promise<void> {
+async function writePersistentKmbStops(data: TransitStopRecord[], cachedAt = Date.now()): Promise<void> {
   if (!isBrowserRuntime() || typeof globalThis.caches?.open !== 'function' || !data.length) return;
   try {
     const cache = await globalThis.caches.open(KMB_STOPS_CACHE_NAME);
@@ -159,7 +159,7 @@ async function writePersistentKmbStops(data: TransitStopRecord[]): Promise<void>
       new Response(JSON.stringify(data), {
         headers: {
           'Content-Type': 'application/json',
-          'x-tc-cached-at': String(Date.now()),
+          'x-tc-cached-at': String(cachedAt),
         },
       }),
     );
@@ -179,6 +179,24 @@ function refreshKmbStops(): Promise<TransitStopRecord[]> {
   return kmbStopsLoading;
 }
 
+async function readBundledKmbStops(): Promise<{ data: TransitStopRecord[]; cachedAt: number } | undefined> {
+  if (!isBrowserRuntime()) return undefined;
+  try {
+    const response = await fetch('/__planner/kmb-stops.json', { cache: 'default', signal: AbortSignal.timeout(3000) });
+    if (!response.ok) return undefined;
+    const payload = (await response.json()) as { generatedAt?: string; stops?: [string, string, string, number, number][] };
+    if (!Array.isArray(payload?.stops) || payload.stops.length < 1000) return undefined;
+    const data: TransitStopRecord[] = payload.stops.map(([stop, name_tc, name_en, lat, long]) => ({
+      stop, name_tc, name_en, lat, long,
+    }));
+    const generatedMs = Date.parse(payload.generatedAt ?? '');
+    const cachedAt = Number.isFinite(generatedMs) ? generatedMs : Date.now();
+    return { data, cachedAt };
+  } catch {
+    return undefined;
+  }
+}
+
 export async function getKmbStops() {
   if (kmbStops && kmbStops.expires > Date.now()) return kmbStops.data;
   const persisted = await readPersistentKmbStops();
@@ -187,6 +205,14 @@ export async function getKmbStops() {
     kmbStops = { expires: fresh ? persisted.cachedAt + KMB_STOPS_TTL_MS : Date.now() + 60_000, data: persisted.data };
     if (!fresh) void refreshKmbStops().catch(() => {});
     return persisted.data;
+  }
+  const bundled = await readBundledKmbStops();
+  if (bundled) {
+    const fresh = Date.now() - bundled.cachedAt < KMB_STOPS_TTL_MS;
+    kmbStops = { expires: fresh ? bundled.cachedAt + KMB_STOPS_TTL_MS : Date.now() + 60_000, data: bundled.data };
+    void writePersistentKmbStops(bundled.data, bundled.cachedAt);
+    if (!fresh) void refreshKmbStops().catch(() => {});
+    return bundled.data;
   }
   return refreshKmbStops();
 }

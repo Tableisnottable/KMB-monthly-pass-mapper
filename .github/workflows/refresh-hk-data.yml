@@ -37,7 +37,9 @@ jobs:
         run: echo "weekday=$(TZ=Asia/Hong_Kong date +%u)" >> "$GITHUB_OUTPUT"
       - name: Refresh daily KMB and Long Win stop sequences
         continue-on-error: true
-        run: node scripts/fetch-kmb-route-stops.mjs
+        run: |
+          node scripts/fetch-kmb-route-stops.mjs
+          node scripts/fetch-kmb-stops.mjs
       - name: Refresh daily Citybus stop sequences
         continue-on-error: true
         run: |
@@ -70,7 +72,7 @@ jobs:
           node scripts/test-browser-worker.mjs
       - name: Commit only small verified source snapshots
         run: |
-          git add src/data/transport src/data/alignments src/data/places src/data/studentFares.json src/data/residentsDirectory.json src/data/corridorSegments.json src/data/kmbRouteStops src/data/citybusRouteStops.json src/data/citybusStops.json
+          git add src/data/transport src/data/alignments src/data/places src/data/studentFares.json src/data/residentsDirectory.json src/data/corridorSegments.json src/data/kmbRouteStops src/data/kmbStops.json src/data/citybusRouteStops.json src/data/citybusStops.json
           node scripts/check-staged-sizes.mjs
           if git diff --cached --quiet; then exit 0; fi
           git config user.name 'github-actions[bot]'

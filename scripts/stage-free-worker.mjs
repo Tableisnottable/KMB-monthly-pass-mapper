@@ -33,6 +33,8 @@ await writeFile(join(assets, '_headers'), `/*
   Cache-Control: public, max-age=0, must-revalidate
 /__planner/chunks/*
   Cache-Control: public, max-age=31536000, immutable
+/__planner/kmb-stops.json
+  Cache-Control: public, max-age=86400
 /sw.js
   Cache-Control: no-cache
   Service-Worker-Allowed: /

@@ -29,4 +29,8 @@ await build({
 // Node's smoke-test worker must interpret the same .js chunks as browser ESM.
 const { writeFile } = await import('node:fs/promises');
 await writeFile(resolve(root, 'public/__planner/package.json'), '{"type":"module"}');
+// Stage the compact KMB stop snapshot outside the JS worker bundle for instant cold loads.
+try {
+  await copyFile(resolve(root, 'src/data/kmbStops.json'), resolve(root, 'public/__planner/kmb-stops.json'));
+} catch { /* Optional snapshot; worker falls back to live data.etabus.gov.hk. */ }
 console.log('Built the browser transport worker with the existing scoring engine.');
