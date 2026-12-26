@@ -14,7 +14,23 @@ import { useLiveLocation } from './useLiveLocation';
 import { appendJourneyVias } from '../../domain/journeyVia';
 import type { RoutePreferences } from '../../domain/routePreferences';
 
-type MapState = { map: Leaflet.Map; L: typeof Leaflet; routeLayer: Leaflet.LayerGroup; locationLayer: Leaflet.LayerGroup; tileLayer?: Leaflet.TileLayer };
+type MapState = { map: Leaflet.Map; L: typeof Leaflet; routeLayer: Leaflet.LayerGroup; locationLayer: Leaflet.LayerGroup; stopsLayer: Leaflet.LayerGroup; tileLayer?: Leaflet.TileLayer };
+type NearbyStop = { id: string; name: string; lat: number; lng: number; mode: string };
+const nearbyModeLabel = (mode: string, locale: PlannerLocale) =>
+  mode === 'SUBWAY' ? copy(locale, '港鐵站', 'MTR station')
+  : mode === 'LIGHT_RAIL' ? copy(locale, '輕鐵站', 'Light Rail stop')
+  : mode === 'FERRY' ? copy(locale, '渡輪碼頭', 'Ferry pier')
+  : mode === 'TRAM' ? copy(locale, '電車站', 'Tram stop')
+  : mode === 'CABLE_CAR' ? copy(locale, '纜車站', 'Peak Tram station')
+  : mode === 'MINIBUS' ? copy(locale, '小巴站', 'Minibus stop')
+  : copy(locale, '巴士站', 'Bus stop');
+const nearbyModeBadge = (mode: string) =>
+  mode === 'SUBWAY' ? 'M'
+  : mode === 'LIGHT_RAIL' ? 'L'
+  : mode === 'FERRY' ? 'F'
+  : mode === 'TRAM' ? 'T'
+  : mode === 'CABLE_CAR' ? 'P'
+  : '';
 type BasemapStyle = 'light' | 'street';
 const createBasemap = (L: typeof Leaflet, style: BasemapStyle) =>
   style === 'light'
@@ -88,7 +104,7 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
         }
       });
       L.control.zoom({ position: 'bottomright' }).addTo(map);
-      state.current = { map, L, routeLayer: L.layerGroup().addTo(map), locationLayer: L.layerGroup().addTo(map), tileLayer: tiles };
+      state.current = { map, L, routeLayer: L.layerGroup().addTo(map), locationLayer: L.layerGroup().addTo(map), stopsLayer: L.layerGroup().addTo(map), tileLayer: tiles };
       resize = new ResizeObserver(() => {
         map.invalidateSize();
         if (!navigationCentered.current && journeyBounds.current && container.current?.clientWidth && container.current.clientHeight) {
@@ -115,9 +131,83 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
   }, [ready, basemap]);
 
   useEffect(() => {
+    const current = state.current;
+    if (!ready || !current) return;
+    const { L, map, stopsLayer } = current;
+    if (navigating) { stopsLayer.clearLayers(); return; }
+    let controller: AbortController | null = null;
+    let timer: number | undefined;
+    const loadStops = () => {
+      const zoom = map.getZoom();
+      if (zoom < 13) { stopsLayer.clearLayers(); return; }
+      const b = map.getBounds();
+      controller?.abort();
+      controller = new AbortController();
+      const params = new URLSearchParams({
+        resource: 'nearby-stops',
+        south: String(b.getSouth()),
+        north: String(b.getNorth()),
+        west: String(b.getWest()),
+        east: String(b.getEast()),
+        zoom: String(zoom),
+        lang: locale,
+        limit: zoom >= 16 ? '90' : '45',
+      });
+      fetch('/api/network?' + params, { signal: controller.signal })
+        .then(async response => response.ok ? response.json() as Promise<{ data?: NearbyStop[] }> : null)
+        .then(payload => {
+          if (!payload?.data || controller?.signal.aborted) return;
+          stopsLayer.clearLayers();
+          for (const stop of payload.data) {
+            const code = nearbyModeBadge(stop.mode);
+            const major = Boolean(code);
+            const safeTitle = stop.name.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const marker = L.marker([stop.lat, stop.lng], {
+              icon: L.divIcon({
+                className: 'map-stop-pin-wrap',
+                html: `<span class="map-stop-pin is-${stop.mode.toLowerCase()}" title="${safeTitle}">${code}</span>`,
+                iconSize: major ? [22, 22] : [12, 12],
+                iconAnchor: major ? [11, 11] : [6, 6],
+              }),
+              zIndexOffset: major ? 200 : 10,
+            });
+            marker.on('click', event => {
+              L.DomEvent.stopPropagation(event);
+              if (!navigationActive.current) {
+                setPendingPin({
+                  lat: stop.lat,
+                  lng: stop.lng,
+                  label: { name: stop.name, address: nearbyModeLabel(stop.mode, locale) },
+                });
+              }
+            });
+            marker.addTo(stopsLayer);
+          }
+        })
+        .catch(() => { /* Nearby pins are an enhancement; map remains usable. */ });
+    };
+    const scheduleLoad = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(loadStops, 180);
+    };
+    loadStops();
+    map.on('moveend', scheduleLoad);
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      controller?.abort();
+      map.off('moveend', scheduleLoad);
+    };
+  }, [ready, locale, navigating]);
+
+  useEffect(() => {
     if (!pendingPin || !ready || !state.current) return;
     const { lat, lng } = pendingPin, { L, map } = state.current;
     const marker = L.marker([lat, lng], { icon: L.divIcon({ className: 'map-pending-pin', html: '<span>●</span>', iconSize: [32, 42], iconAnchor: [16, 38] }), interactive: false }).addTo(map);
+    if (pendingPin.label?.name) {
+      const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setPendingPin(null); };
+      document.addEventListener('keydown', escape);
+      return () => { marker.remove(); document.removeEventListener('keydown', escape); };
+    }
     const controller = new AbortController();
     void fetch('/api/place-label?' + new URLSearchParams({ lat: String(lat), lon: String(lng), lang: locale }), { signal: controller.signal })
       .then(async response => response.ok ? response.json() as Promise<MapPickLabel> : null)
@@ -126,7 +216,7 @@ export function JourneyMap({ route, travel, places, onPick, locale, preferences,
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setPendingPin(null); };
     document.addEventListener('keydown', escape);
     return () => { controller.abort(); marker.remove(); document.removeEventListener('keydown', escape); };
-  }, [ready, pendingPin?.lat, pendingPin?.lng, locale]);
+  }, [ready, pendingPin?.lat, pendingPin?.lng, Boolean(pendingPin?.label?.name), locale]);
 
   useEffect(() => {
     const current = state.current;

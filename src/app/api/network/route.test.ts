@@ -398,4 +398,17 @@ describe('All-network catalogue', () => {
     expect(estimates.every((row: { time: string }) => !['21:15', '21:45'].some(clock => Date.parse(row.time) === Date.parse('2026-11-13T' + clock + ':00+08:00')))).toBe(true);
     expect(data.some((row: { departureType: string }) => row.departureType === 'CANCELLED')).toBe(true);
   });
+  it('returns viewport-bounded nearby stations prioritised by major modes', async () => {
+    expect((await lookup('resource=nearby-stops&south=22.3&north=22.2&west=114.1&east=114.2')).status).toBe(400);
+    const majorRes = await lookup('resource=nearby-stops&south=22.275&north=22.325&west=114.15&east=114.19&zoom=14&lang=en');
+    expect(majorRes.status).toBe(200);
+    const majorData = await majorRes.json() as { data: { mode: string; lat: number; lng: number; name: string }[] };
+    expect(majorData.data.length).toBeGreaterThan(0);
+    expect(majorData.data.every(s => !['BUS', 'MINIBUS'].includes(s.mode) && s.lat >= 22.275 && s.lat <= 22.325 && s.lng >= 114.15 && s.lng <= 114.19)).toBe(true);
+    const detailRes = await lookup('resource=nearby-stops&south=22.30&north=22.31&west=114.165&east=114.175&zoom=16&lang=zh&limit=40');
+    expect(detailRes.status).toBe(200);
+    const detailData = await detailRes.json() as { data: { mode: string }[] };
+    expect(detailData.data.length).toBeLessThanOrEqual(40);
+    expect(detailData.data.some(s => s.mode === 'BUS' || s.mode === 'MINIBUS')).toBe(true);
+  });
 });

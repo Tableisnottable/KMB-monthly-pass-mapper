@@ -184,6 +184,7 @@ export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, end
     if (viewLoaded && viewKey) try { sessionStorage.setItem('compass-journey-view', JSON.stringify({ key: viewKey, selectedId, showDetails })); } catch {}
   }, [viewLoaded, viewKey, selectedId, showDetails]);
   const [showMap, setShowMap] = useState(false);
+  const [sheetSize, setSheetSize] = useState<'half' | 'map' | 'full'>('half');
   const [showAllRoutes, setShowAllRoutes] = useState(false);
   const [sort, setSort] = useState<JourneySort>('recommended');
   const [sortFare, setSortFare] = useState<'adult' | 'selected'>('selected');
@@ -288,7 +289,9 @@ export function PlannerBoard({ routes: sourceRoutes, searchPanel, emptyHint, end
     setShowMap(false);
     sidebar.current?.scrollTo({ top: 0 });
   }
-  return <FareProfileContext.Provider value={fareProfile}><FareLabelContext.Provider value={selectedFareLabel}><div className={'planner-layout' + (navigating ? ' is-navigating' : '')}>{searchPanel}<div className={'planner-workspace' + (showMap ? ' map-visible' : '')}>
+  const cycleSheet = () => setSheetSize(current => current === 'half' ? 'map' : current === 'map' ? 'full' : 'half');
+  const sheetLabel = sheetSize === 'half' ? copy(locale, '放大地圖', 'Expand map') : sheetSize === 'map' ? copy(locale, '展開清單', 'Expand list') : copy(locale, '重設版面', 'Reset sheet');
+  return <FareProfileContext.Provider value={fareProfile}><FareLabelContext.Provider value={selectedFareLabel}><div className={'planner-layout' + (navigating ? ' is-navigating' : '') + (sheetSize === 'map' ? ' sheet-map' : sheetSize === 'full' ? ' sheet-full' : '')}>{searchPanel}<button type="button" className="mobile-sheet-handle" onClick={cycleSheet} aria-label={sheetLabel}><span /></button><div className={'planner-workspace' + (showMap ? ' map-visible' : '')}>
     <div className="planner-sidebar-scroll" ref={sidebar}>
       {activeNavigation && <JourneyNavigation key={activeNavigation.trip} route={activeNavigation.route} places={activeNavigation.places}
         locale={locale} onStop={stopNavigation} onPosition={setNavigationPosition} onMap={() => setShowMap(true)} onReplan={replan} />}

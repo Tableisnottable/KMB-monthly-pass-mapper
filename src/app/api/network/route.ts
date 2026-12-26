@@ -115,6 +115,41 @@ export async function GET(request: NextRequest) {
   const limit = Math.min(500, Math.max(1, Number(p.get('limit')) || 50));
   if (query.length > 120) return NextResponse.json({ error: 'Query is too long.' }, { status: 400 });
   if (resource === 'routes') return catalogueResponse(p);
+  if (resource === 'nearby-stops') {
+    const south = Number(p.get('south')), north = Number(p.get('north'));
+    const west = Number(p.get('west')), east = Number(p.get('east'));
+    if (![south, north, west, east].every(Number.isFinite) || north <= south || east <= west) {
+      return NextResponse.json({ error: 'Valid viewport bounds required.' }, { status: 400 });
+    }
+    const zoom = Number(p.get('zoom') ?? '15');
+    const locale = p.get('lang') === 'en' ? 'en' : 'zh';
+    const cap = Math.min(120, Math.max(10, Number(p.get('limit')) || 60));
+    const majorOnly = !Number.isFinite(zoom) || zoom < 15;
+    const priority: Record<string, number> = { SUBWAY: 0, FERRY: 1, LIGHT_RAIL: 2, TRAM: 3, CABLE_CAR: 4, BUS: 5, MINIBUS: 6 };
+    const centerLat = (south + north) / 2, centerLng = (west + east) / 2;
+    const cosLat = Math.cos(centerLat * Math.PI / 180);
+    const matches: { stop: typeof networkStops[number]; rank: number; dist: number }[] = [];
+    for (const stop of networkStops) {
+      const lat = stop[3], lng = stop[4];
+      if (lat < south || lat > north || lng < west || lng > east) continue;
+      const rank = priority[stop[6]] ?? 7;
+      if (majorOnly && rank > 4) continue;
+      const dLat = lat - centerLat, dLng = (lng - centerLng) * cosLat;
+      matches.push({ stop, rank, dist: dLat * dLat + dLng * dLng });
+    }
+    matches.sort((a, b) => a.rank - b.rank || a.dist - b.dist);
+    return NextResponse.json({
+      data: matches.slice(0, cap).map(({ stop }) => ({
+        id: stop[0],
+        name: locale === 'en' ? stop[2] || stop[1] : stop[1] || stop[2],
+        nameTc: stop[1],
+        nameEn: stop[2],
+        lat: stop[3],
+        lng: stop[4],
+        mode: stop[6],
+      })),
+    }, { headers: { 'Cache-Control': 'public, max-age=3600' } });
+  }
   if (resource === 'stops') {
     const needle = normalizeTransitQuery(query);
     const data = networkStops.map((s, index) => ({ s, index })).filter(({ s }) =>
