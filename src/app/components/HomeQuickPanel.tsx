@@ -1,11 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { PlaceResult } from './PlaceAutocomplete';
 import { transportFetch } from '../../browser/transportClient';
 import { readPinnedStops, togglePinnedStop, type PinnedStop } from '../../browser/pinnedStops';
-import { readEtaSnapshot } from '../../browser/etaSnapshotCache';
-import { fetchQuickStopDepartures, type QuickDeparture } from '../../browser/quickDepartures';
+import {
+  fetchQuickStopDepartures,
+  readPinnedEtaPreviews,
+  stalePinnedStopIds,
+  type PinnedEtaPreview,
+} from '../../browser/quickDepartures';
 import { readRecentPlaces } from './recentPlaces';
 import { PlannerIcon } from './PlannerIcon';
 import { copy, modeIcon, routeBadgeStyle, type PlannerLocale } from './plannerUi';
@@ -38,39 +42,52 @@ export function HomeQuickPanel({
     if (!pinnedRefreshKey) return;
     const targets = pinnedRefreshKey.split('|').filter(Boolean);
     let cancelled = false;
-    const active: AbortController[] = [];
+    let running = false;
+    let batchController: AbortController | null = null;
     const refreshAll = async () => {
-      if (document.visibilityState === 'hidden') return;
-      await Promise.allSettled(targets.map(async stopId => {
-        const controller = new AbortController();
-        active.push(controller);
-        try {
-          await fetchQuickStopDepartures(stopId, locale, controller.signal);
-        } catch { /* Keep last cached snapshot quietly. */ }
-      }));
-      if (!cancelled) setEtaVersion(v => v + 1);
+      if (cancelled || running || document.visibilityState === 'hidden' || !navigator.onLine) return;
+      const stale = stalePinnedStopIds(targets, locale);
+      if (!stale.length) return;
+      running = true;
+      const controller = new AbortController();
+      batchController = controller;
+      try {
+        await Promise.allSettled(
+          stale.map(stopId => fetchQuickStopDepartures(stopId, locale, controller.signal).catch(() => undefined)),
+        );
+      } finally {
+        running = false;
+        if (batchController === controller) batchController = null;
+        if (!cancelled) setEtaVersion(v => v + 1);
+      }
+    };
+    const resume = () => {
+      if (document.visibilityState !== 'hidden' && navigator.onLine) {
+        setEtaVersion(v => v + 1);
+        void refreshAll();
+      } else {
+        batchController?.abort();
+      }
     };
     void refreshAll();
     const interval = window.setInterval(() => {
       if (document.visibilityState !== 'hidden') {
+        setEtaVersion(v => v + 1);
         void refreshAll();
       }
     }, 30_000);
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
+    window.addEventListener('offline', resume);
     return () => {
       cancelled = true;
       window.clearInterval(interval);
-      for (const controller of active) controller.abort();
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
+      window.removeEventListener('offline', resume);
+      batchController?.abort();
     };
   }, [pinnedRefreshKey, locale]);
-
-  // Keep elapsed countdown accurate between fetches.
-  useEffect(() => {
-    if (!pinnedRefreshKey) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'hidden') setEtaVersion(v => v + 1);
-    }, 30_000);
-    return () => window.clearInterval(timer);
-  }, [pinnedRefreshKey]);
 
   useEffect(() => {
     const trimmed = routeQuery.trim();
@@ -92,21 +109,15 @@ export function HomeQuickPanel({
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [routeQuery]);
 
-  function pinnedPreview(stopId: string): { number: string; operator?: string; minutes: number; live: boolean }[] {
+  const pinnedPreviews = useMemo(() => {
     void etaVersion;
-    const hit = readEtaSnapshot<QuickDeparture[]>(`pin:${stopId}:${locale}`);
-    if (!hit?.data.length) return [];
-    const elapsed = Math.max(0, Date.now() - hit.savedAt) / 60_000;
-    return hit.data
-      .filter(row => row.number && row.minutes !== null && Number.isFinite(row.minutes))
-      .map(row => ({
-        number: row.number!,
-        operator: row.operator,
-        minutes: Math.max(0, Math.ceil((row.minutes ?? 0) - elapsed)),
-        live: row.status === 'LIVE',
-      }))
-      .slice(0, 2);
-  }
+    const now = Date.now();
+    const byId = new Map<string, PinnedEtaPreview[]>();
+    for (const stop of pinned) {
+      byId.set(stop.id, readPinnedEtaPreviews(stop.id, locale, now));
+    }
+    return byId;
+  }, [pinned, locale, etaVersion]);
 
   useEffect(() => {
     const sync = () => {
@@ -234,7 +245,7 @@ export function HomeQuickPanel({
           </div>
           <ul className="home-quick-list">
             {pinned.map(stop => {
-              const preview = pinnedPreview(stop.id);
+              const preview = pinnedPreviews.get(stop.id) ?? [];
               return (
                 <li key={stop.id}>
                   <button
