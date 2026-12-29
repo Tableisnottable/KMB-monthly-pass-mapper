@@ -20,9 +20,25 @@ export interface PinnedEtaPreview {
 }
 
 export const PIN_SNAPSHOT_FRESH_MS = 15_000;
+export const ETA_SNAPSHOT_EVENT = 'transit-compass:eta-snapshots-changed';
+
+export interface QuickDeparturesSnapshot {
+  rows: QuickDeparture[];
+  savedAt: number;
+  fresh: boolean;
+}
 
 export function pinSnapshotKey(stopId: string, locale: 'zh' | 'en'): string {
   return `pin:${stopId}:${locale}`;
+}
+
+export function isSnapshotFresh(
+  savedAt: number,
+  maxAgeMs = PIN_SNAPSHOT_FRESH_MS,
+  now = Date.now(),
+): boolean {
+  const age = now - savedAt;
+  return age < maxAgeMs && age >= -60_000;
 }
 
 export function stalePinnedStopIds(
@@ -33,10 +49,30 @@ export function stalePinnedStopIds(
 ): string[] {
   return stopIds.filter(stopId => {
     const hit = readEtaSnapshot<QuickDeparture[]>(pinSnapshotKey(stopId, locale));
-    if (!hit) return true;
-    const age = now - hit.savedAt;
-    return age >= maxAgeMs || age < -60_000;
+    return !hit || !isSnapshotFresh(hit.savedAt, maxAgeMs, now);
   });
+}
+
+export function readQuickDeparturesSnapshot(
+  stopId: string,
+  locale: 'zh' | 'en',
+  maxAgeMs = PIN_SNAPSHOT_FRESH_MS,
+  now = Date.now(),
+): QuickDeparturesSnapshot | null {
+  const hit = readEtaSnapshot<QuickDeparture[]>(pinSnapshotKey(stopId, locale));
+  if (!hit) return null;
+  const elapsed = Math.max(0, now - hit.savedAt) / 60_000;
+  const rows = hit.data
+    .filter(row => row.minutes !== null && Number.isFinite(row.minutes) && row.minutes - elapsed >= -1)
+    .map(row => ({
+      ...row,
+      minutes: Math.max(0, Math.ceil((row.minutes ?? 0) - elapsed)),
+    }));
+  return {
+    rows,
+    savedAt: hit.savedAt,
+    fresh: isSnapshotFresh(hit.savedAt, maxAgeMs, now),
+  };
 }
 
 export function readPinnedEtaPreviews(
@@ -45,15 +81,14 @@ export function readPinnedEtaPreviews(
   now = Date.now(),
   limit = 2,
 ): PinnedEtaPreview[] {
-  const hit = readEtaSnapshot<QuickDeparture[]>(pinSnapshotKey(stopId, locale));
-  if (!hit?.data.length) return [];
-  const elapsed = Math.max(0, now - hit.savedAt) / 60_000;
-  return hit.data
-    .filter(row => row.number && row.minutes !== null && Number.isFinite(row.minutes) && row.minutes - elapsed >= -1)
+  const snapshot = readQuickDeparturesSnapshot(stopId, locale, PIN_SNAPSHOT_FRESH_MS, now);
+  if (!snapshot?.rows.length) return [];
+  return snapshot.rows
+    .filter(row => Boolean(row.number))
     .map(row => ({
       number: row.number!,
       operator: row.operator,
-      minutes: Math.max(0, Math.ceil((row.minutes ?? 0) - elapsed)),
+      minutes: row.minutes ?? 0,
       live: row.status === 'LIVE',
     }))
     .slice(0, limit);
@@ -88,5 +123,8 @@ export async function fetchQuickStopDepartures(
   const payload = await response.json() as { data?: QuickDeparture[] };
   const uniqueRows = normalizeQuickDepartures(payload.data, 6);
   writeEtaSnapshot(pinSnapshotKey(stopId, locale), uniqueRows);
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(ETA_SNAPSHOT_EVENT, { detail: { stopId, locale } }));
+  }
   return uniqueRows;
 }

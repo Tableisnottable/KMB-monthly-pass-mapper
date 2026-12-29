@@ -5,6 +5,7 @@ import type { PlaceResult } from './PlaceAutocomplete';
 import { transportFetch } from '../../browser/transportClient';
 import { readPinnedStops, togglePinnedStop, type PinnedStop } from '../../browser/pinnedStops';
 import {
+  ETA_SNAPSHOT_EVENT,
   fetchQuickStopDepartures,
   readPinnedEtaPreviews,
   stalePinnedStopIds,
@@ -116,19 +117,28 @@ export function HomeQuickPanel({
     for (const stop of pinned) {
       byId.set(stop.id, readPinnedEtaPreviews(stop.id, locale, now));
     }
+    for (const stop of nearby) {
+      if (!byId.has(stop.id)) {
+        const preview = readPinnedEtaPreviews(stop.id, locale, now);
+        if (preview.length) byId.set(stop.id, preview);
+      }
+    }
     return byId;
-  }, [pinned, locale, etaVersion]);
+  }, [pinned, nearby, locale, etaVersion]);
 
   useEffect(() => {
     const sync = () => {
       setPinned(readPinnedStops());
       setRecents(readRecentPlaces('hk'));
     };
+    const bumpEta = () => setEtaVersion(v => v + 1);
     sync();
     window.addEventListener('transit-compass:pinned-stops-changed', sync);
+    window.addEventListener(ETA_SNAPSHOT_EVENT, bumpEta);
     window.addEventListener('storage', sync);
     return () => {
       window.removeEventListener('transit-compass:pinned-stops-changed', sync);
+      window.removeEventListener(ETA_SNAPSHOT_EVENT, bumpEta);
       window.removeEventListener('storage', sync);
     };
   }, []);
@@ -324,6 +334,7 @@ export function HomeQuickPanel({
           <ul className="home-quick-list">
             {nearby.map(stop => {
               const isPinned = pinned.some(item => item.id === stop.id);
+              const preview = pinnedPreviews.get(stop.id) ?? [];
               return (
                 <li key={stop.id}>
                   <button
@@ -336,7 +347,17 @@ export function HomeQuickPanel({
                     </span>
                     <span className="home-quick-text">
                       <strong>{stop.name}</strong>
-                      <small>{copy(locale, '撳開即睇即時到站', 'Tap for live departures')}</small>
+                      {preview.length > 0 ? (
+                        <span className="home-pinned-etas">
+                          {preview.map((row, idx) => (
+                            <span key={`${row.number}:${idx}`} className={row.live ? 'is-live' : ''}>
+                              {row.number} · {row.minutes}{copy(locale, '分', 'm')}
+                            </span>
+                          ))}
+                        </span>
+                      ) : (
+                        <small>{copy(locale, '撳開即睇即時到站', 'Tap for live departures')}</small>
+                      )}
                     </span>
                     <PlannerIcon name="chevron" size={15} />
                   </button>

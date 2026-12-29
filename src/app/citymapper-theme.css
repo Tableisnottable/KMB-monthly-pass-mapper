@@ -1756,6 +1756,7 @@ button.departure-choice:hover {
   flex: 1;
 }
 
+.map-pin-refresh-button,
 .map-pin-star-button {
   flex: 0 0 38px !important;
   height: 36px;
@@ -1767,6 +1768,16 @@ button.departure-choice:hover {
   color: var(--cm-ink-muted) !important;
   font-size: 16px !important;
   line-height: 1;
+}
+
+.map-pin-refresh-button:hover:not(:disabled) {
+  border-color: var(--cm-green) !important;
+  color: var(--cm-green-hover) !important;
+  background: var(--cm-surface-tint) !important;
+}
+
+.map-pin-refresh-button:disabled {
+  opacity: 0.55;
 }
 
 .map-pin-star-button.is-pinned {
