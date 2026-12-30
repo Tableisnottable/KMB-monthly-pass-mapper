@@ -19,14 +19,16 @@ export function getStaticCitybusStop(stopId: string): CitybusStopEntry | undefin
   return stopById.get(stopId);
 }
 
+const cachedCitybusStops: TransitStopRecord[] = citybusStopsJson.stops.map((stop) => ({
+  stop: stop.stop,
+  name_tc: stop.name_tc,
+  name_en: stop.name_en,
+  lat: Number(stop.lat),
+  long: Number(stop.long),
+}));
+
 export function getStaticCitybusStops(): TransitStopRecord[] {
-  return citybusStopsJson.stops.map((stop) => ({
-    stop: stop.stop,
-    name_tc: stop.name_tc,
-    name_en: stop.name_en,
-    lat: Number(stop.lat),
-    long: Number(stop.long),
-  }));
+  return cachedCitybusStops;
 }
 
 export const STATIC_CITYBUS_ROUTES = citybusStopsJson.routes;

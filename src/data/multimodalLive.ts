@@ -188,9 +188,19 @@ function busPrediction(leg: Segment, prediction: Prediction, scope: ArrivalScope
   return { ...prediction, destinationChecked: true };
 }
 
+const stopMapCache = new WeakMap<TransitStopRecord[], Map<string, TransitStopRecord>>();
+function stopMap(stops: TransitStopRecord[]): Map<string, TransitStopRecord> {
+  let byId = stopMapCache.get(stops);
+  if (!byId) {
+    byId = new Map(stops.map(s => [s.stop, s]));
+    stopMapCache.set(stops, byId);
+  }
+  return byId;
+}
+
 function matchBusStops(leg: Segment, stops: TransitStopRecord[], citybus: boolean) {
   let match: { stop: string; seq: number; dir: string; distance: number } | undefined;
-  const byId = new Map(stops.map(s => [s.stop, s]));
+  const byId = stopMap(stops);
   for (const bound of ['inbound', 'outbound'] as const) {
     const sequences = citybus ? [getStaticCitybusRouteStops(leg.routeNumber!, bound)] : getStaticKmbStopVariants(leg.routeNumber!, bound);
     for (const sequence of sequences) {
@@ -228,7 +238,7 @@ async function resolveBusStop(leg: Segment, stops: TransitStopRecord[], citybus:
   if (sequence.length !== pattern.s.length || sequence[special.seq - 1]?.stop !== special.providerStop) return undefined;
   const position = leg.boardingIndex ?? 0;
   const row = sequence[position];
-  const stop = stops.find(item => item.stop === row?.stop);
+  const stop = row ? stopMap(stops).get(row.stop) : undefined;
   const origin = networkStops[pattern.s[position]];
   if (!row || !stop || !origin || haversineKm(stop.lat, stop.long, origin[3], origin[4]) > 0.15) return undefined;
   return { stop: row.stop, seq: Number(row.seq), dir: special.direction };

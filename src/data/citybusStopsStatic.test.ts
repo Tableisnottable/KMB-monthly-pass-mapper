@@ -36,4 +36,8 @@ describe('Citybus catalog integrity', () => {
       expect(bytes.length).toBeLessThanOrEqual(1_000_000);
     }
   });
+
+  it('reuses the same static stop array instance across calls for O(1) lookup caching', () => {
+    expect(getStaticCitybusStops()).toBe(getStaticCitybusStops());
+  });
 });
