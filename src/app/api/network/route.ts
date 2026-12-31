@@ -4,18 +4,17 @@ import { transitGeometry } from '../../../data/routeGeometry';
 import { enrichJourneyArrivals, enrichTerminalArrivals, notificationTargets } from '../../../data/multimodalLive';
 import type { Route } from '../../../engine/UpgradedScoringEngine';
 import { getRateLimiter } from '../../../lib/cloudflare';
-import { normalizeTransitQuery } from '../../../data/networkPlaceSearch';
 import { operatorInfo, transportOperators } from '../../../data/transportOperators';
 import { hongKongServiceDate, nextPublishedDeparture, publishedDeparturesAround, publishedTimetableSlots, routeTimetable, runMinutesNearPrediction, upcomingPublishedDepartures } from '../../../data/networkTimetable';
 import { isResidentsService, timetableRoutes } from '../../../data/timetableCatalog';
 import { residentsDirectoryMeta, residentsOperator, residentsRoute, residentsRoutes } from '../../../data/residentsServices';
 import { departureTimingType, departureType } from '../../../domain/departureType';
 import { catalogueResponse } from './catalogue';
+import { stopsResponse } from './stops';
 import { routeVehicleEstimates } from '../../../data/routeVehicleEstimates';
 
 import { isSpecialBusPattern } from '../../../data/routeService';
 import { longWinE32AScheduleSource } from '../../../data/longWinSpecialServices';
-import { queryNearbyStops } from '../../../data/nearbyStopsIndex';
 
 export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest) {
@@ -111,34 +110,8 @@ export async function GET(request: NextRequest) {
         frequencyEndExclusive: true, allPublishedWindows: true } }, { headers: { 'Cache-Control': 'public, max-age=3600' } });
     } catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Invalid timetable lookup.' }, { status: 400 }); }
   }
-  const query = (p.get('q') ?? '').trim().toLowerCase();
-  const operator = p.get('operator'), mode = p.get('mode');
-  const limit = Math.min(500, Math.max(1, Number(p.get('limit')) || 50));
-  if (query.length > 120) return NextResponse.json({ error: 'Query is too long.' }, { status: 400 });
   if (resource === 'routes') return catalogueResponse(p);
-  if (resource === 'nearby-stops') {
-    const south = Number(p.get('south')), north = Number(p.get('north'));
-    const west = Number(p.get('west')), east = Number(p.get('east'));
-    if (![south, north, west, east].every(Number.isFinite) || north <= south || east <= west) {
-      return NextResponse.json({ error: 'Valid viewport bounds required.' }, { status: 400 });
-    }
-    const zoom = Number(p.get('zoom') ?? '15');
-    const locale = p.get('lang') === 'en' ? 'en' : 'zh';
-    const cap = Math.min(120, Math.max(10, Number(p.get('limit')) || 60));
-    const majorOnly = !Number.isFinite(zoom) || zoom < 15;
-    return NextResponse.json({
-      data: queryNearbyStops({ south, north, west, east, majorOnly, cap, locale }),
-    }, { headers: { 'Cache-Control': 'public, max-age=3600' } });
-  }
-  if (resource === 'stops') {
-    const needle = normalizeTransitQuery(query);
-    const data = networkStops.map((s, index) => ({ s, index })).filter(({ s }) =>
-      (!query || s[0].toLowerCase() === query || [s[1], s[2]].some(text => normalizeTransitQuery(text).includes(needle))) && (!mode || s[6] === mode));
-    const isRail = (s: typeof networkStops[number]) => s[6] === 'SUBWAY' || s[6] === 'LIGHT_RAIL';
-    data.sort((a, b) => Number(isRail(b.s)) - Number(isRail(a.s)) || a.s[2].length - b.s[2].length);
-    return NextResponse.json({ data: data.slice(0, limit).map(({ s }) => ({ id: s[0], nameTc: s[1], nameEn: s[2],
-      lat: s[3], lng: s[4], mode: s[6] })), total: data.length });
-  }
+  if (resource === 'nearby-stops' || resource === 'stops') return stopsResponse(p);
   if (resource !== 'departures') return NextResponse.json({ error: 'resource must be coverage, operators, routes, stops, timetable, residents or departures.' }, { status: 400 });
   const stop = p.get('stop'), stopIndex = networkStops.findIndex(s => s[0] === stop);
   if (stopIndex < 0) return NextResponse.json({ error: 'Unknown transport stop.' }, { status: 400 });

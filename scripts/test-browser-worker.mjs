@@ -57,6 +57,10 @@ try {
   console.log('Macau browser bundle passed: separate catalogue, bilingual local places, MOP fares, LRT depart/arrive and real tracks.');
   const catalogue = await request('/api/network?resource=routes&q=104');
   assert(catalogue.data.some(route => route.operator === 'KMB+CTB' && route.number === '104'));
+  const nearby = await request('/api/network?resource=nearby-stops&south=22.275&north=22.325&west=114.15&east=114.19&zoom=14&lang=en');
+  assert(nearby.data.length > 0);
+  const stopSearch = await request('/api/network?resource=stops&q=9511');
+  assert(stopSearch.data.some(stop => stop.id === '9511'));
   const operators = await request('/api/network?resource=operators'); assert(operators.data.length >= 17);
   const nightBus = await request('/api/network?resource=timetable&route=1437&pattern=td%3A569&stop=9440&date=' + serviceDay);
   assert.equal(nightBus.route[2], 'N241');

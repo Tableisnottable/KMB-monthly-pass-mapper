@@ -12,28 +12,16 @@ import { transitTypeAllowed } from '../domain/transportSelection';
 import { DEFAULT_PREFERENCES, preferencePenalty, preferredRoads, routeCorridors, corridorLegAllowed, routeRoadsAllowed, type RoutePreferences } from '../domain/routePreferences';
 import { DEFAULT_LIMITS, limitAllows, withinJourneyLimits, type JourneyLimits } from '../domain/journeyLimits';
 import { NORMAL_ACCESS_RADIUS_KM, FALLBACK_ACCESS_RADIUS_KM } from '../domain/journeyAccess';
+import { nearbyNetworkStops } from '../data/nearbyStopsIndex';
+export { nearbyNetworkStops } from '../data/nearbyStopsIndex';
 export interface JourneySearchOptions { operators?: string[]; modes?: string[]; requiredOperators?: string[]; requiredModes?: string[]; weights?: RouteWeights; minimumChangeMinutes?: number; preferences?: RoutePreferences; limits?: JourneyLimits; previewBudgetMs?: number }
 
 const serviceFamily = (leg: Segment) => leg.networkPattern === undefined || leg.mode !== 'MINIBUS'
   ? leg.operator + ':' + leg.routeNumber : networkRoutes[networkPatterns[leg.networkPattern].r][0];
 type Label = { stop: number; elapsed: number; cost: number; legs: Segment[]; walk: number; pendingWalk: number; originWalk: number; used: number[]; visited: number[]; family: string; readyDelay: number };
 type Window = { start: number; end: number; headway: number; duration: number; profile?: number };
-const WALK_SPEED = 5 / 60, TIMETABLE_DAY_RANGE = 7;
+const TIMETABLE_DAY_RANGE = 7;
 const FALLBACK_STOP_LIMIT = 16;
-const grid = new Map<string, number[]>();
-networkStops.forEach((s, i) => { const key = `${Math.floor(s[3] * 250)}:${Math.floor(s[4] * 250)}`; grid.set(key, [...(grid.get(key) ?? []), i]); });
-
-export function nearbyNetworkStops(point: Point, radiusKm = 0.9): { index: number; walk: number }[] {
-  const latCell = Math.floor(point.lat * 250), lngCell = Math.floor(point.lng * 250);
-  const range = Math.ceil(radiusKm / 0.4) + 1, found = [];
-  for (let x = -range; x <= range; x++) for (let y = -range; y <= range; y++) {
-    for (const index of grid.get(`${latCell + x}:${lngCell + y}`) ?? []) {
-      const s = networkStops[index], km = haversineKm(point.lat, point.lng, s[3], s[4]);
-      if (km <= radiusKm) found.push({ index, walk: Math.max(1, Math.ceil(km * 1.2 / WALK_SPEED)) });
-    }
-  }
-  return found.sort((a, b) => a.walk - b.walk);
-}
 export function journeyAccessStops(point: Point) {
   const nearby = nearbyNetworkStops(point, NORMAL_ACCESS_RADIUS_KM);
   if (nearby.length) return nearby;

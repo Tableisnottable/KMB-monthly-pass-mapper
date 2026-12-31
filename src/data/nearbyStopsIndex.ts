@@ -1,5 +1,6 @@
 import { networkStops } from './networkStops';
 import type { NetworkStop } from './transportNetwork';
+import { haversineKm } from '../engine/journeyHelpers';
 
 const CELLS_PER_DEGREE = 50; // 0.02° cells (~2.2 km in Hong Kong)
 const MODE_PRIORITY: Record<string, number> = {
@@ -146,4 +147,40 @@ export function queryNearbyStops(
     lng: stop[4],
     mode: stop[6],
   }));
+}
+
+const WALK_SPEED_KM_PER_MIN = 5 / 60;
+let walkGrid: Map<string, number[]> | null = null;
+
+function getWalkGrid(): Map<string, number[]> {
+  if (walkGrid) return walkGrid;
+  const grid = new Map<string, number[]>();
+  for (let i = 0; i < networkStops.length; i++) {
+    const s = networkStops[i];
+    const key = `${Math.floor(s[3] * 250)}:${Math.floor(s[4] * 250)}`;
+    const bucket = grid.get(key);
+    if (bucket) bucket.push(i);
+    else grid.set(key, [i]);
+  }
+  walkGrid = grid;
+  return grid;
+}
+
+/** Find stops within radiusKm of a point with estimated walk minutes, sorted nearest first. */
+export function nearbyNetworkStops(point: { lat: number; lng: number }, radiusKm = 0.9): { index: number; walk: number }[] {
+  const grid = getWalkGrid();
+  const latCell = Math.floor(point.lat * 250);
+  const lngCell = Math.floor(point.lng * 250);
+  const range = Math.ceil(radiusKm / 0.4) + 1;
+  const found: { index: number; walk: number }[] = [];
+  for (let x = -range; x <= range; x++) {
+    for (let y = -range; y <= range; y++) {
+      for (const index of grid.get(`${latCell + x}:${lngCell + y}`) ?? []) {
+        const s = networkStops[index];
+        const km = haversineKm(point.lat, point.lng, s[3], s[4]);
+        if (km <= radiusKm) found.push({ index, walk: Math.max(1, Math.ceil((km * 1.2) / WALK_SPEED_KM_PER_MIN)) });
+      }
+    }
+  }
+  return found.sort((a, b) => a.walk - b.walk);
 }

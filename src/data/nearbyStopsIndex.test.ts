@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildNearbyStopsIndex, queryNearbyStops } from './nearbyStopsIndex';
+import { buildNearbyStopsIndex, nearbyNetworkStops, queryNearbyStops } from './nearbyStopsIndex';
 import { networkStops } from './networkStops';
 import type { NetworkStop } from './transportNetwork';
 
@@ -63,5 +63,14 @@ describe('nearbyStopsIndex', () => {
     const results = queryNearbyStops({ south: 22.28, north: 22.30, west: 114.15, east: 114.16, majorOnly: false, cap: 20, locale: 'en' }, index);
     expect(results.map(r => r.id)).toEqual(['rail', 'edge']);
     expect(results[0].name).toBe('中環');
+  });
+
+  it('finds nearby walkable stops sorted by walk time without loading the routing graph', () => {
+    const central = nearbyNetworkStops({ lat: 22.2819, lng: 114.1582 }, 0.6);
+    expect(central.length).toBeGreaterThan(0);
+    for (let i = 1; i < central.length; i++) {
+      expect(central[i].walk).toBeGreaterThanOrEqual(central[i - 1].walk);
+    }
+    expect(nearbyNetworkStops({ lat: 0, lng: 0 }, 0.6)).toEqual([]);
   });
 });

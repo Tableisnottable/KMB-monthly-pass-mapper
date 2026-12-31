@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { nearbyNetworkStops } from '../../../engine/multimodalJourney';
-import { networkStops } from '../../../data/transportNetwork';
+import { nearbyNetworkStops } from '../../../data/nearbyStopsIndex';
+import { networkStops } from '../../../data/networkStops';
 import { getRateLimiter } from '../../../lib/cloudflare';
 export const dynamic = 'force-dynamic';
 
